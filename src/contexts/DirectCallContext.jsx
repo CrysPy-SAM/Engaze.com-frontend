@@ -663,8 +663,6 @@ export const DirectCallProvider = ({ children }) => {
 
         let isMounted = true;
         let socket = null;
-        let idleId = null;
-        let timerId = null;
 
         import("socket.io-client").then((socketModule) => {
             if (!isMounted) return;
@@ -684,20 +682,6 @@ export const DirectCallProvider = ({ children }) => {
             socketRef.current = socket;
             bindSocketEvents(socket);
 
-            // Safe, cancellable prefetch of DirectVideoCallModal for authenticated users
-            // Compatible with Safari, iOS Safari, Chrome, and Firefox
-            if (typeof window !== "undefined") {
-                const runPrefetch = () => {
-                    if (!isMounted) return;
-                    import("../components/DirectVideoCallModal").catch(() => {});
-                };
-
-                if (typeof window.requestIdleCallback === "function") {
-                    idleId = window.requestIdleCallback(runPrefetch, { timeout: 3000 });
-                } else {
-                    timerId = window.setTimeout(runPrefetch, 1500);
-                }
-            }
         }).catch((err) => {
             console.warn("[DirectCall] Could not load socket.io-client:", err);
         });
@@ -1019,14 +1003,6 @@ export const DirectCallProvider = ({ children }) => {
 
         return () => {
             isMounted = false;
-            if (idleId !== null && typeof window !== "undefined" && typeof window.cancelIdleCallback === "function") {
-                window.cancelIdleCallback(idleId);
-                idleId = null;
-            }
-            if (timerId !== null && typeof window !== "undefined") {
-                window.clearTimeout(timerId);
-                timerId = null;
-            }
             if (socket) {
                 socket.disconnect();
             }
