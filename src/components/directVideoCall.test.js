@@ -15,10 +15,14 @@ jest.mock("axios", () => ({
     delete: jest.fn(),
 }));
 
+jest.mock("socket.io-client", () => jest.fn());
+
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import connectSocket from "socket.io-client";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import DirectVideoCallModal from "./DirectVideoCallModal";
-import { DirectCallContext } from "../contexts/DirectCallContext";
+import { AuthContext } from "../contexts/AuthContext";
+import { DirectCallContext, DirectCallProvider } from "../contexts/DirectCallContext";
 
 describe("Direct Video Calling Component Suite", () => {
     const mockPartner = {
@@ -202,4 +206,60 @@ describe("Direct Video Calling Component Suite", () => {
         fireEvent.click(endBtn);
         expect(endSpy).toHaveBeenCalledTimes(1);
     });
+});
+
+it("waits for the authenticated socket before accepting a cold-start Android notification", async () => {
+    const callId = "notification-call-fixture";
+    const callerId = "65cf22222222222222222222";
+    const handlers = new Map();
+    const socket = {
+        connected: false,
+        on: jest.fn((event, handler) => handlers.set(event, handler)),
+        emit: jest.fn(),
+        disconnect: jest.fn(),
+        io: { on: jest.fn() },
+    };
+    connectSocket.mockReturnValue(socket);
+    const bridge = window.EngazeNativeNotifications;
+    const peerConnection = window.RTCPeerConnection;
+    const mediaDescriptor = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    window.EngazeNativeNotifications = {
+        getInitialAction: () => JSON.stringify({ action: "accept", callId, callerId }),
+    };
+    window.RTCPeerConnection = jest.fn(() => ({ close: jest.fn() }));
+    Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [] }) },
+    });
+
+    const view = render(
+        <AuthContext.Provider value={{ token: "android-test-token" }}>
+            <DirectCallProvider><div /></DirectCallProvider>
+        </AuthContext.Provider>
+    );
+    try {
+        await waitFor(() => expect(handlers.has("connect")).toBe(true));
+        expect(socket.emit).not.toHaveBeenCalled();
+        expect(connectSocket).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+            auth: { token: "android-test-token" },
+        }));
+
+        await act(async () => {
+            socket.connected = true;
+            handlers.get("connect")();
+        });
+
+        expect(socket.emit).toHaveBeenCalledWith("call:accept", { callId }, expect.any(Function));
+        const [, , acceptAck] = socket.emit.mock.calls.find(([event]) => event === "call:accept");
+        act(() => acceptAck({ success: true, callId }));
+        expect(socket.emit).toHaveBeenCalledWith("call:join", { callId, targetUserId: callerId });
+    } finally {
+        view.unmount();
+        if (bridge === undefined) delete window.EngazeNativeNotifications;
+        else window.EngazeNativeNotifications = bridge;
+        if (peerConnection === undefined) delete window.RTCPeerConnection;
+        else window.RTCPeerConnection = peerConnection;
+        if (mediaDescriptor) Object.defineProperty(navigator, "mediaDevices", mediaDescriptor);
+        else delete navigator.mediaDevices;
+    }
 });
