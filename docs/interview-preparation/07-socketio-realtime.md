@@ -127,7 +127,7 @@ If a rogue client floods `chat:send` or `call:signal` at more than 10 events/sec
 
 ## 6. Horizontal Scaling with Redis Pub/Sub Adapter
 
-In multi-instance production environments (e.g., multiple Render container replicas behind a load balancer):
+Redis can support the following features across replicas. Direct-call sessions remain process-local, so the supported API deployment uses one replica while direct calling is enabled.
 * If Alice is connected to **Server Instance A** and Bob is connected to **Server Instance B**, a standard local WebSocket emit cannot reach Bob.
 * Engaze integrates **`@socket.io/redis-adapter`**:
   * Emits to `io.to("user:Bob_ID")` are published to a shared Redis Pub/Sub channel.
