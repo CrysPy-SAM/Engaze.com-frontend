@@ -6,7 +6,7 @@
 
 ### Why Engaze Uses WebRTC
 1. **Zero Media Bandwidth Costs:** In a dating application with thousands of active calls, routing live video streams through backend servers would incur massive bandwidth bills and require complex SFU/MCU (Selective Forwarding Unit) media clusters. With WebRTC, media flows directly between user devices over encrypted UDP tunnels.
-2. **Sub-Second Latency:** Direct P2P transmission provides glass-to-glass latency under 150 ms, essential for natural romantic conversations.
+2. **Media path:** ICE can select a direct peer path or a TURN relay. Latency depends on the selected path and network conditions.
 3. **End-to-End Encryption:** All audio and video payloads are mandated by the WebRTC standard to be encrypted via **DTLS (Datagram Transport Layer Security)** and **SRTP (Secure Real-time Transport Protocol)**.
 
 ---
