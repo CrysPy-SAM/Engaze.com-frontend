@@ -84,7 +84,7 @@ The platform provides two primary modes of connection:
 ## Interview Elevator Pitches
 
 ### 30-Second Elevator Pitch
-> *"Engaze is a full-stack real-time dating application built with React, Node.js, Socket.IO, WebRTC, and MongoDB, packaged natively for Android using Capacitor. To solve the catfishing and ghosting problems endemic to online dating, Engaze combines consent-based mutual matching with live 1-on-1 peer-to-peer video calling. Architecturally, it offloads heavy operations from the server: video streams run purely peer-to-peer via WebRTC, and photos upload directly to AWS S3 using presigned SigV4 URLs, keeping backend bandwidth and latency near zero."*
+> *"Engaze is a full-stack real-time dating application built with React, Node.js, Socket.IO, WebRTC, and MongoDB, packaged natively for Android using Capacitor. To solve the catfishing and ghosting problems endemic to online dating, Engaze combines consent-based mutual matching with live 1-on-1 peer-to-peer video calling. Architecturally, it offloads heavy operations from the server: WebRTC media uses a direct or TURN-relayed path. Cloud uploads can use presigned object storage URLs. Express handles signaling, photo confirmation and the mock upload path."*
 
 ---
 
