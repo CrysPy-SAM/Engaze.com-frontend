@@ -17,6 +17,9 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
@@ -32,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class EngazeFirebaseMessagingService extends FirebaseMessagingService {
@@ -42,7 +46,6 @@ public class EngazeFirebaseMessagingService extends FirebaseMessagingService {
     public static final String CHANNEL_MESSAGES = "engaze_messages";
     public static final String CHANNEL_CALLS = "engaze_calls";
 
-    public static final int CALL_NOTIF_ID = 2001;
     public static final int MISSED_CALL_BASE_ID = 3000;
 
     // Cache recent messages per conversation for WhatsApp-style compact MessagingStyle stacking
@@ -207,24 +210,19 @@ public class EngazeFirebaseMessagingService extends FirebaseMessagingService {
         String callerPhoto = data.get("callerPhoto");
         String callType = data.get("callType");
         String conversationId = data.get("conversationId");
-        String timestampStr = data.get("timestamp");
+        long sentAt = CallNotificationDeadline.parse(data.get("timestamp"));
+        String serverDeadline = data.get("expiresAt");
+        long expiresAt = CallNotificationDeadline.expiresAt(serverDeadline, sentAt);
+        long remaining = CallNotificationDeadline.remaining(expiresAt, sentAt, System.currentTimeMillis());
+        if (remaining == 0 || !CallNotificationState.canPresent(this, callId, expiresAt)) return;
+        long elapsedDeadline = SystemClock.elapsedRealtime() + remaining;
+        String actionToken = UUID.randomUUID().toString();
 
         if (callerName == null || callerName.trim().isEmpty()) {
             callerName = "Engaze Match";
         }
         if (callType == null || callType.trim().isEmpty()) {
             callType = "video";
-        }
-
-        // Drop stale calls (older than 45 seconds)
-        if (timestampStr != null) {
-            try {
-                long sentTime = Long.parseLong(timestampStr);
-                if (System.currentTimeMillis() - sentTime > 45000) {
-                    Log.w(TAG, "Ignoring expired incoming call push: " + callId);
-                    return;
-                }
-            } catch (NumberFormatException ignored) {}
         }
 
         ensureChannels();
@@ -244,7 +242,11 @@ public class EngazeFirebaseMessagingService extends FirebaseMessagingService {
         fullScreenIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         fullScreenIntent.putExtra("route", "/call");
         fullScreenIntent.putExtra("action", "incoming");
+        fullScreenIntent.setData(new Uri.Builder().scheme("engaze-call").authority("notification").appendPath(callId).build());
         fullScreenIntent.putExtra("callId", callId);
+        fullScreenIntent.putExtra("callElapsedDeadline", elapsedDeadline);
+        fullScreenIntent.putExtra("callActionToken", actionToken);
+        fullScreenIntent.putExtra("serverRingingCheck", serverDeadline != null);
         fullScreenIntent.putExtra("callerId", callerId);
         fullScreenIntent.putExtra("callerName", callerName);
         fullScreenIntent.putExtra("callerPhoto", callerPhoto);
@@ -258,19 +260,26 @@ public class EngazeFirebaseMessagingService extends FirebaseMessagingService {
         acceptIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         acceptIntent.putExtra("route", "/call");
         acceptIntent.putExtra("action", "accept");
+        acceptIntent.setData(new Uri.Builder().scheme("engaze-call").authority("notification").appendPath(callId).build());
         acceptIntent.putExtra("callId", callId);
+        acceptIntent.putExtra("callElapsedDeadline", elapsedDeadline);
+        acceptIntent.putExtra("callActionToken", actionToken);
+        acceptIntent.putExtra("serverRingingCheck", serverDeadline != null);
         acceptIntent.putExtra("callerId", callerId);
         acceptIntent.putExtra("callerName", callerName);
         acceptIntent.putExtra("callerPhoto", callerPhoto);
         acceptIntent.putExtra("callType", callType);
         acceptIntent.putExtra("conversationId", conversationId);
-        PendingIntent acceptPendingIntent = PendingIntent.getActivity(this, 1002, acceptIntent, pFlags);
+        PendingIntent acceptPendingIntent = PendingIntent.getActivity(this, 1002, acceptIntent, pFlags | PendingIntent.FLAG_ONE_SHOT);
 
         // Decline Action Intent: broadcast to CallActionReceiver
         Intent declineIntent = new Intent(this, CallActionReceiver.class);
         declineIntent.setAction(CallActionReceiver.ACTION_DECLINE_CALL);
+        declineIntent.setData(new Uri.Builder().scheme("engaze-call").authority("notification").appendPath(callId).build());
         declineIntent.putExtra("callId", callId);
-        PendingIntent declinePendingIntent = PendingIntent.getBroadcast(this, 1003, declineIntent, pFlags);
+        declineIntent.putExtra("callElapsedDeadline", elapsedDeadline);
+        declineIntent.putExtra("callActionToken", actionToken);
+        PendingIntent declinePendingIntent = PendingIntent.getBroadcast(this, 1003, declineIntent, pFlags | PendingIntent.FLAG_ONE_SHOT);
 
         Uri ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
 
@@ -295,12 +304,13 @@ public class EngazeFirebaseMessagingService extends FirebaseMessagingService {
             .setColor(ContextCompat.getColor(this, R.color.notification_color))
             .setContentTitle(callerName)
             .setContentText(statusText)
-            .setSubText("Engaze Call")
+            .setSubText("Decline silences this device")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setSound(ringtoneUri)
             .setVibrate(new long[]{0, 1000, 500, 1000, 500, 1000, 500, 1000})
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(false)
             .setFullScreenIntent(fullScreenPendingIntent, true)
             .setContentIntent(fullScreenPendingIntent);
@@ -315,22 +325,28 @@ public class EngazeFirebaseMessagingService extends FirebaseMessagingService {
                 NotificationCompat.CallStyle.forIncomingCall(callerPerson, declinePendingIntent, acceptPendingIntent)
             );
         } else {
-            builder.addAction(R.drawable.ic_call_decline, "Decline", declinePendingIntent)
+            builder.addAction(R.drawable.ic_call_decline, "Dismiss", declinePendingIntent)
                    .addAction(R.drawable.ic_call_accept, "Accept", acceptPendingIntent);
         }
 
-        manager.notify(CALL_NOTIF_ID, builder.build());
+        remaining = elapsedDeadline - SystemClock.elapsedRealtime();
+        if (remaining > 0) {
+            CallNotificationState.post(this, callId, expiresAt, actionToken, builder.setTimeoutAfter(remaining).build());
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                new Handler(Looper.getMainLooper()).postDelayed(
+                    () -> CallNotificationState.dismiss(getApplicationContext(), callId, 0), remaining);
+            }
+        }
     }
 
     private void handleCallCancelled(Map<String, String> data) {
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
 
-        // Dismiss the ringing call notification immediately
-        manager.cancel(CALL_NOTIF_ID);
-
         String reason = data.get("reason");
         String callId = data.get("callId");
+        long expiresAt = CallNotificationDeadline.parse(data.get("expiresAt"));
+        if (!CallNotificationState.dismiss(this, callId, expiresAt)) return;
         String callerName = data.get("callerName");
         String callType = data.get("callType");
 
