@@ -111,6 +111,21 @@ class RingtoneEngine {
     }
 }
 
+const CALL_ACK_TIMEOUT_MS = 5000;
+
+async function sendCallCommand(socket, event, data) {
+    if (!socket?.connected) throw new Error("Call connection unavailable. Please try again.");
+    const response = await socket.timeout(CALL_ACK_TIMEOUT_MS).emitWithAck(event, data).catch(() => {
+        throw new Error("The call server did not respond. Please try again.");
+    });
+    if (!response?.success) {
+        const error = new Error(response?.message || "The call could not be completed.");
+        error.code = response?.code;
+        throw error;
+    }
+    return response;
+}
+
 const ringtone = new RingtoneEngine();
 
 export const DirectCallProvider = ({ children }) => {
@@ -155,12 +170,13 @@ export const DirectCallProvider = ({ children }) => {
     const socketRef = useRef(null);
     const pcRef = useRef(null);
     const localStreamRef = useRef(null);
-    const remoteStreamRef = useRef(null);
     const pendingCandidatesRef = useRef([]);
     const callSessionRef = useRef(null);
     const callStateRef = useRef(callState);
     callStateRef.current = callState;
     const pendingAcceptCallRef = useRef(null);
+    const callGeneration = useRef(0);
+    const commandPending = useRef(false);
     const timerRef = useRef(null);
     const autoCloseTimeoutRef = useRef(null);
     const activeChatConvIdRef = useRef(null);
@@ -173,10 +189,6 @@ export const DirectCallProvider = ({ children }) => {
     }, [userData]);
 
     callSessionRef.current = callSession;
-
-    // Synchronize media refs
-    localStreamRef.current = localStream;
-    remoteStreamRef.current = remoteStream;
 
     // -------------------------------------------------------------
     // Stop local media tracks cleanly
@@ -218,6 +230,10 @@ export const DirectCallProvider = ({ children }) => {
     // Reset all call state back to idle
     // -------------------------------------------------------------
     const resetCallState = useCallback(() => {
+        callGeneration.current += 1;
+        commandPending.current = false;
+        callSessionRef.current = null;
+        pendingAcceptCallRef.current = null;
         ringtone.stop();
         if (timerRef.current) {
             clearInterval(timerRef.current);
@@ -240,6 +256,11 @@ export const DirectCallProvider = ({ children }) => {
         setVideoEnabled(true);
     }, [stopLocalMedia, closePeerConnection]);
 
+    const failCall = useCallback((message) => {
+        resetCallState();
+        setCallError(message);
+    }, [resetCallState]);
+
     // Schedule auto-reset after terminal statuses
     const scheduleAutoClose = useCallback((delayMs = 2500) => {
         if (autoCloseTimeoutRef.current) clearTimeout(autoCloseTimeoutRef.current);
@@ -251,7 +272,7 @@ export const DirectCallProvider = ({ children }) => {
     // -------------------------------------------------------------
     // Acquire local camera/microphone stream
     // -------------------------------------------------------------
-    const acquireLocalMedia = useCallback(async () => {
+    const acquireLocalMedia = useCallback(async (generation) => {
         try {
             if (localStreamRef.current && localStreamRef.current.active) {
                 return localStreamRef.current;
@@ -262,6 +283,10 @@ export const DirectCallProvider = ({ children }) => {
                 audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
             });
 
+            if (generation !== callGeneration.current) {
+                stream.getTracks().forEach((track) => track.stop());
+                return null;
+            }
             localStreamRef.current = stream;
             setLocalStream(stream);
             setAudioEnabled(true);
@@ -275,7 +300,6 @@ export const DirectCallProvider = ({ children }) => {
             } else if (err.name === "NotFoundError") {
                 msg = "No camera or microphone device found.";
             }
-            setCallError(msg);
             throw new Error(msg);
         }
     }, []);
@@ -284,6 +308,7 @@ export const DirectCallProvider = ({ children }) => {
     // Create RTCPeerConnection instance with configured ICE servers
     // -------------------------------------------------------------
     const createPeerConnection = useCallback(async (session, myStream) => {
+        const generation = callGeneration.current;
         closePeerConnection();
 
         let iceServers = DEFAULT_ICE_SERVERS;
@@ -298,6 +323,7 @@ export const DirectCallProvider = ({ children }) => {
             }
         }
 
+        if (generation !== callGeneration.current) return null;
         const pc = new RTCPeerConnection({
             iceServers,
             iceTransportPolicy: "all",
@@ -365,122 +391,76 @@ export const DirectCallProvider = ({ children }) => {
     // 1. INITIATE DIRECT CALL (Caller Action)
     // -------------------------------------------------------------
     const initiateDirectCall = useCallback(async (targetUser, conversationId = null, callType = "video") => {
-        if (!targetUser || (!targetUser._id && !targetUser.id)) {
-            console.error("[DirectCall] Target user required to initiate call");
-            return;
-        }
+        const targetId = targetUser?._id || targetUser?.id;
+        if (!targetId || commandPending.current || callSessionRef.current) return;
 
-        const targetUserId = (targetUser._id || targetUser.id).toString();
-
+        resetCallState();
+        const generation = ++callGeneration.current;
+        commandPending.current = true;
+        const socket = socketRef.current;
         try {
-            // 1. Acquire local camera & microphone
-            await acquireLocalMedia();
-
+            if (!socket?.connected) throw new Error("Call connection unavailable. Please try again.");
+            await acquireLocalMedia(generation);
+            if (generation !== callGeneration.current) return;
             setCallError(null);
             setStatusMessage(`Calling ${targetUser.name || "user"}...`);
             setCallState("outgoing_ringing");
             ringtone.startRing("outgoing");
 
-            // 2. Emit call:initiate to server
-            if (!socketRef.current || !socketRef.current.connected) {
-                throw new Error("Video calling server connection not ready. Please try again.");
-            }
-
-            const response = await new Promise((resolve) => {
-                socketRef.current.emit(
-                    "call:initiate",
-                    { targetUserId, conversationId, callType },
-                    resolve
-                );
+            const response = await sendCallCommand(socket, "call:initiate", {
+                targetUserId: String(targetId), conversationId, callType,
             });
-
-            if (!response || !response.success) {
-                ringtone.stop();
-                stopLocalMedia();
-
-                const code = response?.code;
-                let errMsg = response?.message || "Failed to start call";
-
-                if (code === "USER_BUSY") {
-                    setCallState("busy");
-                    setStatusMessage(`${targetUser.name || "User"} is currently busy on another call.`);
-                    scheduleAutoClose(3000);
-                    return;
-                }
-                if (code === "CALL_UNAUTHORIZED") {
-                    setCallState("declined");
-                    setStatusMessage("Video calling requires an active, accepted connection.");
-                    scheduleAutoClose(3500);
-                    return;
-                }
-                if (code === "BLOCKED_USER") {
-                    setCallState("declined");
-                    setStatusMessage("Cannot call this user.");
-                    scheduleAutoClose(2500);
-                    return;
-                }
-
-                setCallState("idle");
-                setCallError(errMsg);
-                return;
-            }
-
-            // Successfully ringing
-            const session = {
-                callId: response.callId,
-                role: "caller",
-                partner: targetUser,
-                conversationId,
-            };
+            if (generation !== callGeneration.current) return;
+            const session = { callId: response.callId, role: "caller", partner: targetUser, conversationId, callType };
+            callSessionRef.current = session;
             setCallSession(session);
         } catch (err) {
-            console.error("[DirectCall] initiateDirectCall error:", err);
-            ringtone.stop();
-            stopLocalMedia();
-            setCallState("idle");
-            setCallError(err.message || "Failed to start video call");
+            if (generation !== callGeneration.current) return;
+            failCall(err.message);
+            if (err.code === "USER_BUSY" || err.code === "CALL_UNAUTHORIZED" || err.code === "BLOCKED_USER") {
+                setStatusMessage(err.message);
+                setCallState(err.code === "USER_BUSY" ? "busy" : "declined");
+                scheduleAutoClose();
+            }
+        } finally {
+            if (generation === callGeneration.current) commandPending.current = false;
         }
-    }, [acquireLocalMedia, scheduleAutoClose, stopLocalMedia]);
+    }, [acquireLocalMedia, failCall, resetCallState, scheduleAutoClose]);
 
-    // -------------------------------------------------------------
-    // 2. ACCEPT INCOMING CALL (Callee Action)
-    // -------------------------------------------------------------
     const acceptDirectCall = useCallback(async () => {
         const session = callSessionRef.current;
-        if (!session || !session.callId) return;
-
+        if (!session?.callId || commandPending.current ||
+            callStateRef.current === "connecting" || callStateRef.current === "connected") return;
+        const generation = ++callGeneration.current;
+        const socket = socketRef.current;
+        commandPending.current = true;
         ringtone.stop();
 
         try {
+            if (!socket?.connected) throw new Error("Call connection unavailable. Please try again.");
             setStatusMessage("Connecting video call...");
             setCallState("connecting");
+            const stream = await acquireLocalMedia(generation);
+            if (generation !== callGeneration.current) return;
+            const pc = await createPeerConnection(session, stream);
+            if (!pc || generation !== callGeneration.current) return;
 
-            // 1. Acquire local camera & microphone
-            const stream = await acquireLocalMedia();
-
-            // 2. Create peer connection
-            await createPeerConnection(session, stream);
-
-            // 3. Emit call:accept to server
-            if (socketRef.current) {
-                socketRef.current.emit("call:accept", { callId: session.callId }, (ack) => {
-                    if (ack && ack.success) {
-                        socketRef.current.emit("call:join", {
-                            callId: session.callId,
-                            targetUserId: (session.partner?._id || session.partner?.id)?.toString(),
-                        });
-                    }
-                });
-            }
+            await sendCallCommand(socket, "call:accept", { callId: session.callId });
+            if (generation !== callGeneration.current) return;
+            socket.emit("call:join", {
+                callId: session.callId,
+                targetUserId: (session.partner?._id || session.partner?.id)?.toString(),
+            });
         } catch (err) {
-            console.error("[DirectCall] acceptDirectCall error:", err);
-            ringtone.stop();
-            stopLocalMedia();
-            closePeerConnection();
-            setCallState("idle");
-            setCallError(err.message || "Could not accept video call");
+            if (generation !== callGeneration.current) return;
+            // If acceptance committed and its acknowledgement was lost, only
+            // the bound owner can cancel the call. An unaccepted call expires.
+            if (socket?.connected && !err.code) socket.emit("call:end", { callId: session.callId });
+            failCall(err.message);
+        } finally {
+            if (generation === callGeneration.current) commandPending.current = false;
         }
-    }, [acquireLocalMedia, createPeerConnection, closePeerConnection, stopLocalMedia]);
+    }, [acquireLocalMedia, createPeerConnection, failCall]);
 
     const acceptDirectCallRef = useRef(acceptDirectCall);
     acceptDirectCallRef.current = acceptDirectCall;
@@ -518,16 +498,19 @@ export const DirectCallProvider = ({ children }) => {
             });
         }
 
+        resetCallState();
         setStatusMessage("Call ended");
         setCallState("ended");
         scheduleAutoClose(1800);
-    }, [scheduleAutoClose]);
+    }, [resetCallState, scheduleAutoClose]);
 
     // -------------------------------------------------------------
     // Native Android Notification Action Handler (Accept / Open)
     // -------------------------------------------------------------
     const handleNativeAction = useCallback((actionData) => {
-        if (!actionData || !actionData.callId) return;
+        if (!actionData?.callId || commandPending.current ||
+            (callSessionRef.current && callSessionRef.current.callId !== actionData.callId) ||
+            ["connecting", "connected"].includes(callStateRef.current)) return;
 
         if (actionData.action === "accept") {
             const newSession = {
@@ -663,6 +646,8 @@ export const DirectCallProvider = ({ children }) => {
 
         let isMounted = true;
         let socket = null;
+        let reconnectTimer;
+        let restartDelay = 2000;
 
         import("socket.io-client").then((socketModule) => {
             if (!isMounted) return;
@@ -687,6 +672,24 @@ export const DirectCallProvider = ({ children }) => {
         });
 
         const bindSocketEvents = (socket) => {
+
+        const interruptCall = () => {
+            if (callSessionRef.current || commandPending.current) {
+                failCall("Call interrupted. Please start a new call.");
+            }
+        };
+        socket.on("server_restarting", ({ reconnectDelayMs } = {}) => {
+            if (Number.isFinite(reconnectDelayMs)) restartDelay = Math.min(5000, Math.max(0, reconnectDelayMs));
+            interruptCall();
+        });
+        socket.on("disconnect", (reason) => {
+            if (!isMounted) return;
+            interruptCall();
+            if (reason === "io server disconnect") {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = setTimeout(() => { if (isMounted) socket.connect(); }, restartDelay);
+            }
+        });
 
         socket.on("connect", () => {
             if (pendingAcceptCallRef.current && acceptDirectCallRef.current) {
@@ -830,7 +833,7 @@ export const DirectCallProvider = ({ children }) => {
                 window.location.pathname.startsWith("/random-video") ||
                 window.location.pathname.startsWith("/random-call")
             );
-            if (callSessionRef.current || inRandomVideo) {
+            if (callSessionRef.current || commandPending.current || inRandomVideo) {
                 socket.emit("call:busy", { targetUserId: caller?._id });
                 return;
             }
@@ -870,9 +873,9 @@ export const DirectCallProvider = ({ children }) => {
 
         // 2. CALL ACCEPTED EVENT (Caller notified that Callee accepted)
         socket.on("call:accepted", async ({ callId }) => {
-            ringtone.stop();
             const session = callSessionRef.current;
             if (!session || session.callId !== callId) return;
+            ringtone.stop();
 
             try {
                 setStatusMessage("Partner connected. Setting up media...");
@@ -881,12 +884,14 @@ export const DirectCallProvider = ({ children }) => {
                 // Caller creates RTCPeerConnection and initiates SDP offer
                 const pc = await createPeerConnection(session, localStreamRef.current);
 
+                if (!pc) return;
                 const offer = await pc.createOffer({
                     offerToReceiveAudio: true,
                     offerToReceiveVideo: true,
                 });
                 await pc.setLocalDescription(offer);
 
+                if (callSessionRef.current?.callId !== callId) return;
                 const partnerId = (session.partner?._id || session.partner?.id)?.toString();
                 socket.emit("call:signal", {
                     callId,
@@ -895,42 +900,23 @@ export const DirectCallProvider = ({ children }) => {
                 });
             } catch (err) {
                 console.error("[DirectCall] Error sending offer on call:accepted:", err);
-                endDirectCall();
+                if (callSessionRef.current?.callId === callId) endDirectCall();
             }
         });
 
-        // 3. CALL DECLINED EVENT
-        socket.on("call:declined", () => {
-            ringtone.stop();
-            setStatusMessage("Call was declined.");
-            setCallState("declined");
-            scheduleAutoClose(2500);
-        });
-
-        // 4. CALL BUSY EVENT
-        socket.on("call:busy", () => {
-            ringtone.stop();
-            setStatusMessage("User is currently busy on another call.");
-            setCallState("busy");
-            scheduleAutoClose(2500);
-        });
-
-        // 5. CALL NO-ANSWER / TIMEOUT EVENT
-        socket.on("call:no-answer", () => {
-            ringtone.stop();
-            setStatusMessage("No answer.");
-            setCallState("no_answer");
-            scheduleAutoClose(2500);
-        });
-
-        // 6. CALL ENDED EVENT
-        socket.on("call:ended", ({ reason }) => {
-            ringtone.stop();
-            const msg = reason === "timeout" ? "Call timed out." : "Call ended by partner.";
-            setStatusMessage(msg);
-            setCallState("ended");
-            scheduleAutoClose(2000);
-        });
+        const finishFromEvent = (callId, state, message) => {
+            if (!callId || callSessionRef.current?.callId !== callId) return;
+            resetCallState();
+            setCallState(state);
+            setStatusMessage(message);
+            scheduleAutoClose();
+        };
+        socket.on("call:declined", ({ callId } = {}) => finishFromEvent(callId, "declined", "Call was declined."));
+        socket.on("call:no-answer", ({ callId } = {}) => finishFromEvent(callId, "no_answer", "No answer."));
+        socket.on("direct_call:ended", ({ callId } = {}) => finishFromEvent(callId, "ended", "Call ended."));
+        socket.on("call:ended", ({ callId, reason } = {}) => finishFromEvent(
+            callId, "ended", reason === "timeout" ? "Call timed out." : "Call ended by partner."
+        ));
 
         // 7. WEBRTC SIGNALING ROUTING (Offer / Answer / ICE Candidates)
         socket.on("call:signal", async ({ callId, senderId, signal }) => {
@@ -945,12 +931,14 @@ export const DirectCallProvider = ({ children }) => {
                     if (!pc) {
                         pc = await createPeerConnection(session, localStreamRef.current);
                     }
+                    if (!pc) return;
                     await pc.setRemoteDescription(new RTCSessionDescription(signal));
                     await flushPendingIceCandidates(pc);
 
                     const answer = await pc.createAnswer();
                     await pc.setLocalDescription(answer);
 
+                    if (callSessionRef.current?.callId !== callId) return;
                     socket.emit("call:signal", {
                         callId,
                         targetUserId: senderId?.toString(),
@@ -964,6 +952,7 @@ export const DirectCallProvider = ({ children }) => {
                     if (pc) {
                         await pc.setRemoteDescription(new RTCSessionDescription(signal));
                         await flushPendingIceCandidates(pc);
+                        if (callSessionRef.current?.callId !== callId) return;
                         setCallState("connected");
                         setStatusMessage("Connected");
                     }
@@ -985,17 +974,10 @@ export const DirectCallProvider = ({ children }) => {
             }
         });
 
-        // 8. CALL ERROR EVENT
         socket.on("call:error", (err) => {
-            console.error("[DirectCall] Socket call:error:", err);
-            if (err?.code === "CALL_UNAUTHORIZED") {
-                setStatusMessage("Video calling requires an active, accepted connection.");
-                setCallState("declined");
-                scheduleAutoClose(3000);
-            } else if (err?.code === "USER_BUSY") {
-                setStatusMessage("User is currently on another call.");
-                setCallState("busy");
-                scheduleAutoClose(2500);
+            if (!err?.callId || callSessionRef.current?.callId !== err.callId || commandPending.current) return;
+            if (["CALL_NOT_FOUND", "CALL_UNAUTHORIZED", "CALL_SIGNAL_FAILED", "SERVER_RESTARTING"].includes(err.code)) {
+                failCall(err.message || "This call is no longer available.");
             }
         });
 
@@ -1003,6 +985,8 @@ export const DirectCallProvider = ({ children }) => {
 
         return () => {
             isMounted = false;
+            clearTimeout(reconnectTimer);
+            if (callSessionRef.current || commandPending.current) resetCallState();
             if (socket) {
                 socket.disconnect();
             }
@@ -1016,6 +1000,8 @@ export const DirectCallProvider = ({ children }) => {
         createPeerConnection,
         flushPendingIceCandidates,
         scheduleAutoClose,
+        resetCallState,
+        failCall,
         endDirectCall,
         getUnreadChatCount,
         setUnreadChatCount,
