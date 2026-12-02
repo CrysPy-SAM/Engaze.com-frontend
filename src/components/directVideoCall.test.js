@@ -208,7 +208,7 @@ describe("Direct Video Calling Component Suite", () => {
     });
 });
 
-it("waits for the authenticated socket before accepting a cold-start Android notification", async () => {
+it.each(["legacy", "legacy-server", "modern"])("waits for the authenticated socket for a %s cold-start Android notification", async (version) => {
     const callId = "notification-call-fixture";
     const callerId = "65cf22222222222222222222";
     const handlers = new Map();
@@ -227,7 +227,10 @@ it("waits for the authenticated socket before accepting a cold-start Android not
     const peerConnection = window.RTCPeerConnection;
     const mediaDescriptor = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
     window.EngazeNativeNotifications = {
-        getInitialAction: () => JSON.stringify({ action: "accept", callId, callerId }),
+        elapsedRealtime: () => 1000,
+        getInitialAction: () => JSON.stringify({ action: "accept", callId, callerId,
+            ...(version !== "legacy" ? { expiresAtElapsed: 6000, serverRingingCheck: version === "modern" } : {}),
+        }),
     };
     window.RTCPeerConnection = jest.fn(() => ({ close: jest.fn(), addTrack: jest.fn() }));
     Object.defineProperty(navigator, "mediaDevices", {
@@ -252,6 +255,12 @@ it("waits for the authenticated socket before accepting a cold-start Android not
             handlers.get("connect")();
         });
 
+        if (version === "modern") {
+            expect(socket.emit).toHaveBeenCalledWith("call:check-ringing", { callId }, expect.any(Function));
+            const [, , checkAck] = socket.emit.mock.calls.find(([event]) => event === "call:check-ringing");
+            expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+            await act(async () => checkAck({ success: true, callId, expiresAt: 6000, serverTime: 1000 }));
+        }
         expect(socket.emit).toHaveBeenCalledWith("call:accept", { callId }, expect.any(Function));
         const [, , acceptAck] = socket.emit.mock.calls.find(([event]) => event === "call:accept");
         await act(async () => acceptAck({ success: true, callId }));
@@ -382,4 +391,65 @@ it("closes the peer and stops all media when initial ICE connectivity times out"
             jest.useRealTimers();
         }
     });
+});
+
+it.each(["accepts", "expires", "cancelled"])("handles a cold-start notification that %s", async (outcome) => {
+    const originalBridge = window.EngazeNativeNotifications;
+    await withLifecycleProvider(async ({ handlers, current, socket, command }) => {
+        let now = 1000;
+        const detail = { action: "accept", callId: "cold-fcm", callerId: "caller", expiresAtElapsed: 5000 };
+        window.EngazeNativeNotifications = { elapsedRealtime: () => now, cancelCallById: jest.fn() };
+        socket.connected = false;
+        act(() => window.dispatchEvent(new CustomEvent("nativeNotificationAction", { detail })));
+        expect(command).not.toHaveBeenCalled();
+
+        if (outcome === "expires") now = 5000;
+        if (outcome === "accepts") {
+            command.mockResolvedValueOnce({ success: true, callId: detail.callId, expiresAt: 90000, serverTime: 88000 });
+            command.mockResolvedValueOnce({ success: true, callId: detail.callId });
+        } else if (outcome === "cancelled") {
+            command.mockResolvedValueOnce({ success: false, code: "CALL_NOT_FOUND", message: "Call is no longer ringing" });
+        }
+        await act(async () => {
+            socket.connected = true;
+            handlers.get("connect")();
+        });
+        if (outcome === "accepts") {
+            expect(command.mock.calls.map(([event]) => event)).toEqual(["call:check-ringing", "call:accept"]);
+            expect(socket.emit).toHaveBeenCalledWith("call:join", expect.objectContaining({ callId: detail.callId }));
+            await act(async () => window.dispatchEvent(new CustomEvent("nativeNotificationAction", { detail })));
+            expect(command).toHaveBeenCalledTimes(2);
+        } else {
+            expect(current().callState).toBe("idle");
+            expect(current().callError).toMatch(/no longer ringing/);
+            expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+            expect(command.mock.calls.map(([event]) => event)).toEqual(outcome === "expires" ? [] : ["call:check-ringing"]);
+        }
+    }).finally(() => {
+        if (originalBridge === undefined) delete window.EngazeNativeNotifications;
+        else window.EngazeNativeNotifications = originalBridge;
+    });
+});
+
+it("ignores old cancellation and expired socket events without dismissing a newer audio call", async () => {
+    const bridge = window.EngazeNativeNotifications;
+    const cancelCallById = jest.fn();
+    window.EngazeNativeNotifications = { cancelCallById };
+    try {
+        await withLifecycleProvider(async ({ handlers, current, command }) => {
+            act(() => {
+                handlers.get("call:incoming")({ callId: "expired", caller: { _id: "one" }, expiresAt: 10, serverTime: 11 });
+                handlers.get("call:incoming")({ callId: "new", caller: { _id: "two" }, callType: "audio",
+                    expiresAt: 120000, serverTime: 119000 });
+                handlers.get("call:ended")({ callId: "old", reason: "cancelled" });
+            });
+            expect(current().callSession).toMatchObject({ callId: "new", callType: "audio" });
+            expect(current().callState).toBe("incoming_ringing");
+            expect(cancelCallById.mock.calls).toEqual([["expired"], ["old"]]);
+            expect(command).not.toHaveBeenCalled();
+        });
+    } finally {
+        if (bridge === undefined) delete window.EngazeNativeNotifications;
+        else window.EngazeNativeNotifications = bridge;
+    }
 });
