@@ -1,6 +1,7 @@
 import axios from "axios";
 import httpStatus from "http-status";
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { iceConfigCacheExpiry } from "../utils/iceConfigCache";
 import { useNavigate } from "react-router-dom";
 import server from "../environment";
 
@@ -24,10 +25,6 @@ api.interceptors.request.use(
     (error) => Promise.reject(error)
 );
 
-// In-memory cache for ICE server configuration (5 min TTL)
-let cachedIceServers = null;
-let cachedIceServersExpiry = 0;
-
 export const AuthProvider = ({ children }) => {
     const [userData, setUserData] = useState(null);
     const [token, setToken] = useState(localStorage.getItem("token") || null);
@@ -37,6 +34,7 @@ export const AuthProvider = ({ children }) => {
     const [unreadChatCount, setUnreadChatCount] = useState(0);
     const [activeChatConversationId, setActiveChatConversationId] = useState(null);
     const activeChatConvIdRef = useRef(null);
+    const iceCache = useRef(null);
     useEffect(() => {
         activeChatConvIdRef.current = activeChatConversationId;
     }, [activeChatConversationId]);
@@ -333,8 +331,7 @@ export const AuthProvider = ({ children }) => {
             } catch (ignored) {}
         }
         localStorage.removeItem("token");
-        cachedIceServers = null;
-        cachedIceServersExpiry = 0;
+        iceCache.current = null;
         setToken(null);
         setUserData(null);
         router("/auth");
@@ -1087,17 +1084,22 @@ export const AuthProvider = ({ children }) => {
     }, []);
 
     // Fetch secure STUN/TURN ICE server configuration from authenticated backend
-    const getIceServers = useCallback(async () => {
-        if (cachedIceServers && Date.now() < cachedIceServersExpiry) {
-            return cachedIceServers;
+    const getIceServers = useCallback(async ({ forceRefresh = false, timeout } = {}) => {
+        const token = localStorage.getItem("token");
+        const cached = iceCache.current;
+        if (!forceRefresh && cached && cached.token === token && Date.now() < cached.expiresAt) {
+            return cached.config;
         }
         try {
-            const response = await api.get("/webrtc/ice-servers");
-            if (response.data && response.data.iceServers) {
-                cachedIceServers = response.data;
-                cachedIceServersExpiry = Date.now() + 5 * 60 * 1000;
+            const requestStartedAt = Date.now();
+            const { data: config } = await api.get("/webrtc/ice-servers", timeout ? { timeout } : undefined);
+            const now = Date.now();
+            const expiresAt = iceConfigCacheExpiry(config, now, requestStartedAt);
+            if (expiresAt <= now || token !== localStorage.getItem("token")) {
+                throw new Error("ICE configuration expired or authentication changed");
             }
-            return response.data;
+            if (config?.iceServers) iceCache.current = { config, expiresAt, token };
+            return config;
         } catch (err) {
             console.warn("Failed to fetch ICE servers from backend, falling back to STUN defaults:", err?.message);
             return {
