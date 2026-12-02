@@ -106,13 +106,22 @@ class RingtoneEngine {
             clearInterval(this.timer);
             this.timer = null;
         }
-        if (typeof window !== "undefined" && window.EngazeNativeNotifications?.cancelCall) {
-            window.EngazeNativeNotifications.cancelCall();
-        }
     }
 }
 
 const CALL_ACK_TIMEOUT_MS = 5000;
+
+function dismissNativeCall(callId, allowLegacy = false) {
+    const native = window.EngazeNativeNotifications;
+    if (!callId || !native) return;
+    if (native.cancelCallById) native.cancelCallById(callId);
+    else if (allowLegacy) native.cancelCall?.();
+}
+
+function ringingBudget({ expiresAt, serverTime }) {
+    if (!Number.isFinite(expiresAt) || !Number.isFinite(serverTime)) return null;
+    return Math.min(35000, expiresAt - serverTime);
+}
 
 async function sendCallCommand(socket, event, data) {
     if (!socket?.connected) throw new Error("Call connection unavailable. Please try again.");
@@ -177,7 +186,10 @@ export const DirectCallProvider = ({ children }) => {
     const callSessionRef = useRef(null);
     const callStateRef = useRef(callState);
     callStateRef.current = callState;
-    const pendingAcceptCallRef = useRef(null);
+    const pendingNativeAction = useRef(null);
+    const nativeCheck = useRef(null);
+    const closedCalls = useRef(new Set());
+    const ringingTimer = useRef(null);
     const callGeneration = useRef(0);
     const commandPending = useRef(false);
     const timerRef = useRef(null);
@@ -238,8 +250,11 @@ export const DirectCallProvider = ({ children }) => {
     const resetCallState = useCallback(() => {
         callGeneration.current += 1;
         commandPending.current = false;
+        dismissNativeCall(callSessionRef.current?.callId, true);
         callSessionRef.current = null;
-        pendingAcceptCallRef.current = null;
+        pendingNativeAction.current = null;
+        nativeCheck.current = null;
+        clearTimeout(ringingTimer.current);
         ringtone.stop();
         if (timerRef.current) {
             clearInterval(timerRef.current);
@@ -266,6 +281,25 @@ export const DirectCallProvider = ({ children }) => {
         resetCallState();
         setCallError(message);
     }, [resetCallState]);
+
+    const rememberClosedCall = useCallback((callId) => {
+        if (!callId) return;
+        const closed = closedCalls.current;
+        closed.add(callId);
+        if (closed.size > 64) closed.delete(closed.values().next().value);
+        dismissNativeCall(callId, callSessionRef.current?.callId === callId);
+        if (pendingNativeAction.current?.callId === callId) pendingNativeAction.current = null;
+    }, []);
+
+    const scheduleRingingExpiry = useCallback((callId, remaining) => {
+        clearTimeout(ringingTimer.current);
+        if (remaining === null) return;
+        ringingTimer.current = setTimeout(() => {
+            if (callSessionRef.current?.callId !== callId) return;
+            rememberClosedCall(callId);
+            failCall("This call is no longer ringing.");
+        }, remaining);
+    }, [failCall, rememberClosedCall]);
 
     // Schedule auto-reset after terminal statuses
     const scheduleAutoClose = useCallback((delayMs = 2500) => {
@@ -405,6 +439,8 @@ export const DirectCallProvider = ({ children }) => {
         const generation = ++callGeneration.current;
         const socket = socketRef.current;
         commandPending.current = true;
+        clearTimeout(ringingTimer.current);
+        dismissNativeCall(session.callId, true);
         ringtone.stop();
 
         try {
@@ -433,8 +469,6 @@ export const DirectCallProvider = ({ children }) => {
         }
     }, [acquireLocalMedia, createPeerConnection, failCall]);
 
-    const acceptDirectCallRef = useRef(acceptDirectCall);
-    acceptDirectCallRef.current = acceptDirectCall;
 
     // -------------------------------------------------------------
     // 3. DECLINE INCOMING CALL (Callee Action)
@@ -444,6 +478,7 @@ export const DirectCallProvider = ({ children }) => {
         ringtone.stop();
 
         if (session && session.callId && socketRef.current) {
+            rememberClosedCall(session.callId);
             const partnerId = session.partner?._id || session.partner?.id;
             socketRef.current.emit("call:decline", {
                 callId: session.callId,
@@ -452,7 +487,7 @@ export const DirectCallProvider = ({ children }) => {
         }
 
         resetCallState();
-    }, [resetCallState]);
+    }, [rememberClosedCall, resetCallState]);
 
     // -------------------------------------------------------------
     // 4. END ACTIVE CALL (Either Participant)
@@ -478,51 +513,88 @@ export const DirectCallProvider = ({ children }) => {
     // -------------------------------------------------------------
     // Native Android Notification Action Handler (Accept / Open)
     // -------------------------------------------------------------
-    const handleNativeAction = useCallback((actionData) => {
-        if (!actionData?.callId || commandPending.current ||
-            (callSessionRef.current && callSessionRef.current.callId !== actionData.callId) ||
-            ["connecting", "connected"].includes(callStateRef.current)) return;
+    const handleNativeAction = useCallback(async (actionData) => {
+        const { callId, action, expiresAtElapsed } = actionData || {};
+        const conflict = () => closedCalls.current.has(callId) || commandPending.current ||
+            (callSessionRef.current && callSessionRef.current.callId !== callId) ||
+            ["connecting", "connected"].includes(callStateRef.current);
+        if (!callId || !["accept", "incoming"].includes(action) || conflict()) return;
 
-        if (actionData.action === "accept") {
-            const newSession = {
-                callId: actionData.callId,
-                role: "callee",
-                partner: {
-                    _id: actionData.callerId,
-                    name: actionData.callerName || "Engaze Match",
-                    photos: actionData.callerPhoto ? [actionData.callerPhoto] : [],
-                },
-                conversationId: actionData.conversationId || null,
-                callType: actionData.callType || "video",
-            };
-
-            setCallSession(newSession);
-            callSessionRef.current = newSession;
-
-            if (socketRef.current && socketRef.current.connected) {
-                acceptDirectCall();
-            } else {
-                pendingAcceptCallRef.current = newSession;
+        const native = window.EngazeNativeNotifications;
+        const hasNativeDeadline = Number.isFinite(expiresAtElapsed) && typeof native?.elapsedRealtime === "function";
+        const expired = () => hasNativeDeadline && expiresAtElapsed <= native.elapsedRealtime();
+        if (expired()) {
+            rememberClosedCall(callId);
+            if (!callSessionRef.current || callSessionRef.current.callId === callId) {
+                failCall("This call is no longer ringing.");
             }
-        } else if (actionData.action === "incoming") {
-            const newSession = {
-                callId: actionData.callId,
-                role: "callee",
-                partner: {
-                    _id: actionData.callerId,
-                    name: actionData.callerName || "Engaze Match",
-                    photos: actionData.callerPhoto ? [actionData.callerPhoto] : [],
-                },
-                conversationId: actionData.conversationId || null,
-                callType: actionData.callType || "video",
-            };
-            setCallSession(newSession);
-            callSessionRef.current = newSession;
-            setCallState("incoming_ringing");
-            setStatusMessage(`Incoming call from ${actionData.callerName || "someone"}...`);
-            ringtone.startRing("incoming");
+            return;
         }
-    }, [acceptDirectCall]);
+
+        const socket = socketRef.current;
+        if (!socket?.connected && (hasNativeDeadline || action === "accept")) {
+            if (pendingNativeAction.current?.action !== "accept" || action === "accept") {
+                pendingNativeAction.current = actionData;
+            }
+            return;
+        }
+
+        let remaining = hasNativeDeadline ? expiresAtElapsed - native.elapsedRealtime() : null;
+        if (hasNativeDeadline && actionData.serverRingingCheck !== false) {
+            if (nativeCheck.current?.callId === callId) {
+                // A tap on Accept supersedes a pending notification open for the same call.
+                if (action === "accept") nativeCheck.current.action = "accept";
+                return;
+            }
+            const check = { callId, action };
+            nativeCheck.current = check;
+            const started = performance.now();
+            try {
+                const response = await sendCallCommand(socket, "call:check-ringing", { callId });
+                if (nativeCheck.current !== check) return;
+                remaining = Math.min(
+                    expiresAtElapsed - native.elapsedRealtime(),
+                    (ringingBudget(response) ?? 0) - (performance.now() - started)
+                );
+                if (remaining <= 0) throw new Error("This call is no longer ringing.");
+            } catch (error) {
+                if (nativeCheck.current === check && !conflict()) {
+                    if (error.code === "CALL_NOT_FOUND") rememberClosedCall(callId);
+                    failCall(error.message);
+                }
+                return;
+            } finally {
+                if (nativeCheck.current === check) nativeCheck.current = null;
+            }
+            actionData = { ...actionData, action: check.action };
+            if (conflict()) return;
+        }
+
+        const session = {
+            callId,
+            role: "callee",
+            partner: {
+                _id: actionData.callerId,
+                name: actionData.callerName || "Engaze Match",
+                photos: actionData.callerPhoto ? [actionData.callerPhoto] : [],
+            },
+            conversationId: actionData.conversationId || null,
+            callType: actionData.callType || "video",
+        };
+        clearTimeout(autoCloseTimeoutRef.current);
+        callSessionRef.current = session;
+        setCallSession(session);
+        if (actionData.action === "accept") {
+            acceptDirectCall();
+        } else {
+            setCallState("incoming_ringing");
+            setStatusMessage(`Incoming ${session.callType} call from ${session.partner.name}...`);
+            ringtone.startRing("incoming");
+            scheduleRingingExpiry(callId, remaining);
+        }
+    }, [acceptDirectCall, failCall, rememberClosedCall, scheduleRingingExpiry]);
+    const handleNativeActionRef = useRef(handleNativeAction);
+    handleNativeActionRef.current = handleNativeAction;
 
     // Poll once on mount for initial action from Android intent & listen for background intents
     useEffect(() => {
@@ -663,10 +735,9 @@ export const DirectCallProvider = ({ children }) => {
         });
 
         socket.on("connect", () => {
-            if (pendingAcceptCallRef.current && acceptDirectCallRef.current) {
-                acceptDirectCallRef.current();
-                pendingAcceptCallRef.current = null;
-            }
+            const pending = pendingNativeAction.current;
+            pendingNativeAction.current = null;
+            if (pending) handleNativeActionRef.current(pending);
             if (getUnreadChatCount) {
                 getUnreadChatCount().catch(() => {});
             }
@@ -788,36 +859,28 @@ export const DirectCallProvider = ({ children }) => {
         });
 
         // 1. INCOMING CALL EVENT (Callee received call from partner)
-        socket.on("call:incoming", ({ callId, caller, conversationId, callType }) => {
-            // Check if already accepting or connected to this call session
-            if (callSessionRef.current?.callId === callId && (callStateRef.current === "connecting" || callStateRef.current === "connected")) {
+        socket.on("call:incoming", ({ callId, caller, conversationId, callType = "video", expiresAt, serverTime }) => {
+            if (!callId || closedCalls.current.has(callId) || callSessionRef.current?.callId === callId) return;
+            const remaining = ringingBudget({ expiresAt, serverTime });
+            if (remaining !== null && remaining <= 0) {
+                rememberClosedCall(callId);
                 return;
             }
-
-            // Trigger Android Native Incoming Call Heads-up & Ringtone notification
-            if (typeof window !== "undefined" && window.EngazeNativeNotifications?.showCall) {
-                window.EngazeNativeNotifications.showCall(caller?.name || "Match", callId);
-            }
-
-            // If already busy on another call or currently in random video pool, report busy
-            const inRandomVideo = typeof window !== "undefined" && (
-                window.location.pathname.startsWith("/random-video") ||
-                window.location.pathname.startsWith("/random-call")
-            );
+            const inRandomVideo = window.location.pathname.startsWith("/random-video") ||
+                window.location.pathname.startsWith("/random-call");
             if (callSessionRef.current || commandPending.current || inRandomVideo) {
                 socket.emit("call:busy", { targetUserId: caller?._id });
                 return;
             }
 
-            setCallSession({
-                callId,
-                role: "callee",
-                partner: caller,
-                conversationId,
-            });
+            clearTimeout(autoCloseTimeoutRef.current);
+            const session = { callId, role: "callee", partner: caller, conversationId, callType };
+            callSessionRef.current = session;
+            setCallSession(session);
             setCallState("incoming_ringing");
-            setStatusMessage(`Incoming video call from ${caller?.name || "someone"}...`);
+            setStatusMessage(`Incoming ${callType} call from ${caller?.name || "someone"}...`);
             ringtone.startRing("incoming");
+            scheduleRingingExpiry(callId, remaining);
         });
 
         // 1b. INCOMING CHAT MESSAGE EVENT (Global background notification)
@@ -860,12 +923,16 @@ export const DirectCallProvider = ({ children }) => {
         });
 
         const finishFromEvent = (callId, state, message) => {
+            rememberClosedCall(callId);
             if (!callId || callSessionRef.current?.callId !== callId) return;
             resetCallState();
             setCallState(state);
             setStatusMessage(message);
             scheduleAutoClose();
         };
+        socket.on("call:ringing-ended", ({ callId, reason } = {}) => finishFromEvent(
+            callId, "ended", reason === "accepted" ? "Call answered on another device." : "Call is no longer ringing."
+        ));
         socket.on("call:declined", ({ callId } = {}) => finishFromEvent(callId, "declined", "Call was declined."));
         socket.on("call:no-answer", ({ callId } = {}) => finishFromEvent(callId, "no_answer", "No answer."));
         socket.on("direct_call:ended", ({ callId } = {}) => finishFromEvent(callId, "ended", "Call ended."));
@@ -906,6 +973,8 @@ export const DirectCallProvider = ({ children }) => {
     }, [
         token,
         createPeerConnection,
+        rememberClosedCall,
+        scheduleRingingExpiry,
         scheduleAutoClose,
         resetCallState,
         failCall,
