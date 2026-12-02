@@ -301,7 +301,7 @@ export default function DirectVideoCallModal() {
                 <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 3 }}>
                     <CircularProgress size={54} sx={{ color: BRAND_COLORS.emerald, mb: 2.5 }} />
                     <Typography variant="h6" sx={{ color: "#FFFFFF", fontWeight: 700 }}>
-                        Connecting with {partnerName}...
+                        {statusMessage || `Connecting with ${partnerName}...`}
                     </Typography>
                     <Typography variant="body2" sx={{ color: BRAND_COLORS.textSecondary, mt: 0.5, mb: 3 }}>
                         Establishing secure encrypted media stream
