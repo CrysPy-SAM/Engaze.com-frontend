@@ -216,6 +216,9 @@ it("waits for the authenticated socket before accepting a cold-start Android not
         connected: false,
         on: jest.fn((event, handler) => handlers.set(event, handler)),
         emit: jest.fn(),
+        timeout: jest.fn(() => ({
+            emitWithAck: (event, payload) => new Promise((resolve) => socket.emit(event, payload, resolve)),
+        })),
         disconnect: jest.fn(),
         io: { on: jest.fn() },
     };
@@ -251,7 +254,7 @@ it("waits for the authenticated socket before accepting a cold-start Android not
 
         expect(socket.emit).toHaveBeenCalledWith("call:accept", { callId }, expect.any(Function));
         const [, , acceptAck] = socket.emit.mock.calls.find(([event]) => event === "call:accept");
-        act(() => acceptAck({ success: true, callId }));
+        await act(async () => acceptAck({ success: true, callId }));
         expect(socket.emit).toHaveBeenCalledWith("call:join", { callId, targetUserId: callerId });
     } finally {
         view.unmount();
@@ -262,4 +265,99 @@ it("waits for the authenticated socket before accepting a cold-start Android not
         if (mediaDescriptor) Object.defineProperty(navigator, "mediaDevices", mediaDescriptor);
         else delete navigator.mediaDevices;
     }
+});
+
+async function withLifecycleProvider(assertions) {
+    const handlers = new Map();
+    const track = { stop: jest.fn() };
+    const peer = { close: jest.fn() };
+    const socket = {
+        connected: true, on: (name, handler) => handlers.set(name, handler),
+        connect: jest.fn(), disconnect: jest.fn(), emit: jest.fn(), io: { on: jest.fn() },
+    };
+    const command = jest.fn();
+    socket.timeout = jest.fn(() => ({ emitWithAck: command }));
+    connectSocket.mockReturnValue(socket);
+    const originalPeer = window.RTCPeerConnection;
+    const originalMedia = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    window.RTCPeerConnection = jest.fn(() => peer);
+    Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [track] }) },
+    });
+    let calls;
+    function Probe() {
+        calls = React.useContext(DirectCallContext);
+        return null;
+    }
+    const view = render(
+        <AuthContext.Provider value={{ token: "lifecycle-fixture" }}>
+            <DirectCallProvider><Probe /></DirectCallProvider>
+        </AuthContext.Provider>
+    );
+    try {
+        await waitFor(() => expect(handlers.has("call:incoming")).toBe(true));
+        await assertions({ handlers, current: () => calls, socket, track, peer, command });
+    } finally {
+        view.unmount();
+        if (originalPeer === undefined) delete window.RTCPeerConnection;
+        else window.RTCPeerConnection = originalPeer;
+        if (originalMedia) Object.defineProperty(navigator, "mediaDevices", originalMedia);
+        else delete navigator.mediaDevices;
+    }
+}
+
+it("releases media on a lost initiation acknowledgement without resending the command", async () => {
+    await withLifecycleProvider(async ({ current, socket, command, track }) => {
+        command.mockRejectedValueOnce(new Error("operation has timed out"));
+        await act(async () => current().initiateDirectCall({ _id: "target-user" }));
+        expect(socket.timeout).toHaveBeenCalledWith(5000);
+        expect(command).toHaveBeenCalledTimes(1);
+        expect(current().callState).toBe("idle");
+        expect(current().callError).toMatch(/did not respond/);
+        expect(track.stop).toHaveBeenCalledTimes(1);
+    });
+});
+
+it("rejects expired acceptance and releases the camera and peer connection", async () => {
+    await withLifecycleProvider(async ({ handlers, current, command, track, peer }) => {
+        act(() => handlers.get("call:incoming")({ callId: "expired", caller: { _id: "caller" } }));
+        command.mockResolvedValueOnce({ success: false, code: "CALL_NOT_FOUND", message: "Call session already ended" });
+        await act(async () => current().acceptDirectCall());
+        expect(command).toHaveBeenCalledWith("call:accept", { callId: "expired" });
+        expect(current().callState).toBe("idle");
+        expect(current().callError).toMatch(/already ended/);
+        expect(track.stop).toHaveBeenCalledTimes(1);
+        expect(peer.close).toHaveBeenCalledTimes(1);
+    });
+});
+
+it.each(["ringing", "negotiation"])("ignores stale terminal events and interrupts %s on restart", async (stage) => {
+    await withLifecycleProvider(async ({ handlers, current, socket, command, track, peer }) => {
+        if (stage === "ringing") {
+            command.mockResolvedValueOnce({ success: true, callId: "current" });
+            await act(async () => current().initiateDirectCall({ _id: "callee" }));
+        } else {
+            act(() => handlers.get("call:incoming")({ callId: "current", caller: { _id: "caller" } }));
+            command.mockResolvedValueOnce({ success: true, callId: "current" });
+            await act(async () => current().acceptDirectCall());
+        }
+        act(() => {
+            handlers.get("call:declined")({ callId: "previous" });
+            handlers.get("call:no-answer")({ callId: "previous" });
+            handlers.get("call:ended")({ callId: "previous" });
+        });
+        expect(current().callSession.callId).toBe("current");
+        expect(track.stop).not.toHaveBeenCalled();
+
+        act(() => handlers.get("server_restarting")({ reconnectDelayMs: 0 }));
+        expect(current().callSession).toBeNull();
+        expect(track.stop).toHaveBeenCalledTimes(1);
+        if (stage === "negotiation") expect(peer.close).toHaveBeenCalledTimes(1);
+        act(() => handlers.get("disconnect")("io server disconnect"));
+        await waitFor(() => expect(socket.connect).toHaveBeenCalledTimes(1));
+        command.mockResolvedValueOnce({ success: true, callId: "fresh" });
+        await act(async () => current().initiateDirectCall({ _id: "callee" }));
+        expect(current().callSession.callId).toBe("fresh");
+    });
 });
