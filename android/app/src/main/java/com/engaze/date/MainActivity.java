@@ -14,6 +14,7 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
 import android.os.Bundle;
 import android.os.Message;
 import android.util.Log;
@@ -36,7 +37,6 @@ import org.json.JSONObject;
 public class MainActivity extends BridgeActivity {
     private static final String TAG = "MainActivity";
     private Dialog popupDialog = null;
-    private static final int CALL_NOTIF_ID = 2001;
     private String pendingActionJson = null;
 
     @Override
@@ -176,69 +176,13 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
-        public void showCall(String callerName, String callId) {
-            try {
-                NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                if (manager == null) return;
-
-                Intent intent = new Intent(MainActivity.this, MainActivity.class);
-                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                intent.putExtra("route", "/call");
-                if (callId != null) {
-                    intent.putExtra("callId", callId);
-                }
-
-                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    flags |= PendingIntent.FLAG_IMMUTABLE;
-                }
-                PendingIntent pendingIntent = PendingIntent.getActivity(MainActivity.this, 1, intent, flags);
-
-                Uri ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-
-                Bitmap brandBitmap = null;
-                try {
-                    Bitmap raw = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
-                    brandBitmap = EngazeFirebaseMessagingService.getCircularBitmap(raw);
-                } catch (Exception ignored) {}
-
-                String safeCaller = (callerName != null && !callerName.trim().isEmpty()) ? callerName.trim() : "Someone";
-
-                NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, "engaze_calls")
-                    .setSmallIcon(R.drawable.ic_notification_call)
-                    .setColor(ContextCompat.getColor(MainActivity.this, R.color.notification_color))
-                    .setContentTitle(safeCaller)
-                    .setContentText("Incoming video call...")
-                    .setSubText("Engaze Call")
-                    .setPriority(NotificationCompat.PRIORITY_MAX)
-                    .setCategory(NotificationCompat.CATEGORY_CALL)
-                    .setSound(ringtoneUri)
-                    .setVibrate(new long[]{0, 1000, 500, 1000, 500, 1000, 500, 1000})
-                    .setAutoCancel(true)
-                    .setOngoing(true)
-                    .setFullScreenIntent(pendingIntent, true)
-                    .setContentIntent(pendingIntent);
-
-                if (brandBitmap != null) {
-                    builder.setLargeIcon(brandBitmap);
-                }
-
-                manager.notify(CALL_NOTIF_ID, builder.build());
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+        public void cancelCallById(String callId) {
+            CallNotificationState.dismiss(MainActivity.this, callId, 0);
         }
 
         @JavascriptInterface
-        public void cancelCall() {
-            try {
-                NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                if (manager != null) {
-                    manager.cancel(CALL_NOTIF_ID);
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+        public long elapsedRealtime() {
+            return SystemClock.elapsedRealtime();
         }
 
         @JavascriptInterface
@@ -302,6 +246,13 @@ public class MainActivity extends BridgeActivity {
         String callerPhoto = intent.getStringExtra("callerPhoto");
         String callType = intent.getStringExtra("callType");
         String conversationId = intent.getStringExtra("conversationId");
+        long elapsedDeadline = 0;
+        if ("incoming".equals(action) || "accept".equals(action)) {
+            elapsedDeadline = intent.getLongExtra("callElapsedDeadline", 0);
+            boolean expired = elapsedDeadline <= SystemClock.elapsedRealtime();
+            if (!CallNotificationState.claimAction(this, callId, intent.getStringExtra("callActionToken"),
+                expired || "accept".equals(action)) || expired) return null;
+        }
 
         if (route == null && action == null && callId == null && conversationId == null) {
             return null;
@@ -310,6 +261,10 @@ public class MainActivity extends BridgeActivity {
         try {
             JSONObject json = new JSONObject();
             if (action != null) json.put("action", action);
+            if (elapsedDeadline > 0) {
+                json.put("expiresAtElapsed", elapsedDeadline);
+                json.put("serverRingingCheck", intent.getBooleanExtra("serverRingingCheck", false));
+            }
             if (route != null) json.put("route", route);
             if (callId != null) json.put("callId", callId);
             if (callerId != null) json.put("callerId", callerId);
