@@ -10,6 +10,7 @@ import React, {
 // socket.io-client loaded dynamically when authenticated
 import server from "../environment";
 import { AuthContext } from "./AuthContext";
+import { createDirectCallNegotiation } from "../utils/directCallNegotiation";
 
 export const DirectCallContext = createContext({});
 
@@ -170,7 +171,9 @@ export const DirectCallProvider = ({ children }) => {
     const socketRef = useRef(null);
     const pcRef = useRef(null);
     const localStreamRef = useRef(null);
-    const pendingCandidatesRef = useRef([]);
+    const negotiationRef = useRef(null);
+    const earlyCandidates = useRef([]);
+    const callerStarting = useRef(false);
     const callSessionRef = useRef(null);
     const callStateRef = useRef(callState);
     callStateRef.current = callState;
@@ -211,6 +214,8 @@ export const DirectCallProvider = ({ children }) => {
     // Tear down PeerConnection cleanly
     // -------------------------------------------------------------
     const closePeerConnection = useCallback(() => {
+        negotiationRef.current?.stop();
+        negotiationRef.current = null;
         if (pcRef.current) {
             try {
                 pcRef.current.ontrack = null;
@@ -222,7 +227,8 @@ export const DirectCallProvider = ({ children }) => {
             }
             pcRef.current = null;
         }
-        pendingCandidatesRef.current = [];
+        earlyCandidates.current = [];
+        callerStarting.current = false;
         setRemoteStream(null);
     }, []);
 
@@ -307,85 +313,50 @@ export const DirectCallProvider = ({ children }) => {
     // -------------------------------------------------------------
     // Create RTCPeerConnection instance with configured ICE servers
     // -------------------------------------------------------------
-    const createPeerConnection = useCallback(async (session, myStream) => {
+    const createPeerConnection = useCallback(async (session, myStream, caller = false) => {
         const generation = callGeneration.current;
-        closePeerConnection();
-
-        let iceServers = DEFAULT_ICE_SERVERS;
-        if (typeof getIceServers === "function") {
-            try {
-                const fetched = await getIceServers();
-                if (fetched && Array.isArray(fetched.iceServers) && fetched.iceServers.length > 0) {
-                    iceServers = fetched.iceServers;
-                }
-            } catch (e) {
-                console.warn("[DirectCall] Could not fetch ICE servers from backend, using default STUN:", e);
-            }
-        }
-
-        if (generation !== callGeneration.current) return null;
-        const pc = new RTCPeerConnection({
-            iceServers,
-            iceTransportPolicy: "all",
-        });
-
-        // Add local tracks
-        if (myStream) {
-            myStream.getTracks().forEach((track) => {
-                try {
-                    pc.addTrack(track, myStream);
-                } catch (e) {
-                    console.warn("[DirectCall] addTrack error:", e);
-                }
-            });
-        }
-
-        // Handle remote stream tracks
-        pc.ontrack = (event) => {
-            if (event.streams && event.streams[0]) {
-                setRemoteStream(event.streams[0]);
-            }
+        const current = () => generation === callGeneration.current &&
+            callSessionRef.current?.callId === session.callId;
+        const loadIce = async (forceRefresh) => {
+            const config = await getIceServers?.({ forceRefresh, timeout: 4000 });
+            if (!config?.iceServers?.length || (forceRefresh && config.success === false)) return null;
+            return { iceServers: config.iceServers, iceTransportPolicy: config.iceTransportPolicy || "all" };
         };
-
-        // Handle ICE candidates
-        pc.onicecandidate = (event) => {
-            if (event.candidate && socketRef.current && session) {
-                const partnerId = session.partner?._id || session.partner?.id || session.partner;
-                socketRef.current.emit("call:signal", {
-                    callId: session.callId,
-                    targetUserId: partnerId?.toString(),
-                    signal: {
-                        type: "candidate",
-                        candidate: event.candidate,
-                    },
-                });
-            }
-        };
-
-        pc.oniceconnectionstatechange = () => {
-            if (pc.iceConnectionState === "failed") {
-                console.warn("[DirectCall] ICE Connection failed.");
-            }
-        };
-
+        const config = await loadIce(false);
+        if (!current()) return null;
+        const pc = new RTCPeerConnection(config || { iceServers: DEFAULT_ICE_SERVERS });
         pcRef.current = pc;
-        return pc;
-    }, [closePeerConnection, getIceServers]);
+        for (const track of myStream?.getTracks() || []) pc.addTrack(track, myStream);
+        pc.ontrack = ({ streams }) => {
+            if (current() && streams?.[0]) setRemoteStream(streams[0]);
+        };
 
-    // -------------------------------------------------------------
-    // Flush queued ICE candidates after remote description is set
-    // -------------------------------------------------------------
-    const flushPendingIceCandidates = useCallback(async (pc) => {
-        if (!pc || !pc.remoteDescription) return;
-        while (pendingCandidatesRef.current.length > 0) {
-            const candidate = pendingCandidatesRef.current.shift();
-            try {
-                await pc.addIceCandidate(new RTCIceCandidate(candidate));
-            } catch (e) {
-                console.warn("[DirectCall] Error adding queued ICE candidate:", e);
-            }
-        }
-    }, []);
+        const partnerId = session.partner?._id || session.partner?.id || session.partner;
+        const negotiation = createDirectCallNegotiation({
+            pc,
+            caller,
+            send: (signal) => {
+                if (current()) socketRef.current?.emit("call:signal", {
+                    callId: session.callId, targetUserId: partnerId?.toString(), signal,
+                });
+            },
+            refreshIce: () => loadIce(true),
+            onState: (state) => {
+                if (!current()) return;
+                setCallState(state === "connected" ? "connected" : "connecting");
+                setStatusMessage(state === "connected" ? "Connected" : "Reconnecting?");
+            },
+            onFailure: () => {
+                if (!current()) return;
+                socketRef.current?.emit("call:end", { callId: session.callId });
+                failCall("The media connection could not be established. Please start a new call.");
+            },
+        });
+        negotiationRef.current = negotiation;
+        for (const signal of earlyCandidates.current) negotiation.receive(signal);
+        earlyCandidates.current = [];
+        return negotiation;
+    }, [failCall, getIceServers]);
 
     // -------------------------------------------------------------
     // 1. INITIATE DIRECT CALL (Caller Action)
@@ -874,32 +845,16 @@ export const DirectCallProvider = ({ children }) => {
         // 2. CALL ACCEPTED EVENT (Caller notified that Callee accepted)
         socket.on("call:accepted", async ({ callId }) => {
             const session = callSessionRef.current;
-            if (!session || session.callId !== callId) return;
+            if (!session || session.callId !== callId || callerStarting.current || negotiationRef.current) return;
+            callerStarting.current = true;
             ringtone.stop();
-
             try {
-                setStatusMessage("Partner connected. Setting up media...");
+                setStatusMessage("Setting up media...");
                 setCallState("connecting");
-
-                // Caller creates RTCPeerConnection and initiates SDP offer
-                const pc = await createPeerConnection(session, localStreamRef.current);
-
-                if (!pc) return;
-                const offer = await pc.createOffer({
-                    offerToReceiveAudio: true,
-                    offerToReceiveVideo: true,
-                });
-                await pc.setLocalDescription(offer);
-
-                if (callSessionRef.current?.callId !== callId) return;
-                const partnerId = (session.partner?._id || session.partner?.id)?.toString();
-                socket.emit("call:signal", {
-                    callId,
-                    targetUserId: partnerId,
-                    signal: offer,
-                });
+                const negotiation = await createPeerConnection(session, localStreamRef.current, true);
+                await negotiation?.start();
             } catch (err) {
-                console.error("[DirectCall] Error sending offer on call:accepted:", err);
+                console.error("[DirectCall] Error starting peer connection:", err);
                 if (callSessionRef.current?.callId === callId) endDirectCall();
             }
         });
@@ -919,58 +874,11 @@ export const DirectCallProvider = ({ children }) => {
         ));
 
         // 7. WEBRTC SIGNALING ROUTING (Offer / Answer / ICE Candidates)
-        socket.on("call:signal", async ({ callId, senderId, signal }) => {
-            const session = callSessionRef.current;
-            if (!session || session.callId !== callId) return;
-
-            try {
-                let pc = pcRef.current;
-
-                if (signal.type === "offer") {
-                    // Callee received offer from caller
-                    if (!pc) {
-                        pc = await createPeerConnection(session, localStreamRef.current);
-                    }
-                    if (!pc) return;
-                    await pc.setRemoteDescription(new RTCSessionDescription(signal));
-                    await flushPendingIceCandidates(pc);
-
-                    const answer = await pc.createAnswer();
-                    await pc.setLocalDescription(answer);
-
-                    if (callSessionRef.current?.callId !== callId) return;
-                    socket.emit("call:signal", {
-                        callId,
-                        targetUserId: senderId?.toString(),
-                        signal: answer,
-                    });
-
-                    setCallState("connected");
-                    setStatusMessage("Connected");
-                } else if (signal.type === "answer") {
-                    // Caller received answer from callee
-                    if (pc) {
-                        await pc.setRemoteDescription(new RTCSessionDescription(signal));
-                        await flushPendingIceCandidates(pc);
-                        if (callSessionRef.current?.callId !== callId) return;
-                        setCallState("connected");
-                        setStatusMessage("Connected");
-                    }
-                } else if (signal.type === "candidate" && signal.candidate) {
-                    // Either side received an ICE candidate
-                    if (pc && pc.remoteDescription && pc.remoteDescription.type) {
-                        try {
-                            await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
-                        } catch (e) {
-                            console.warn("[DirectCall] Error adding ICE candidate:", e);
-                        }
-                    } else {
-                        // Queue candidate until remote description is set
-                        pendingCandidatesRef.current.push(signal.candidate);
-                    }
-                }
-            } catch (err) {
-                console.error("[DirectCall] Signal handling error:", err);
+        socket.on("call:signal", ({ callId, signal }) => {
+            if (!callId || callSessionRef.current?.callId !== callId) return;
+            if (negotiationRef.current) negotiationRef.current.receive(signal);
+            else if (signal?.type === "candidate" && earlyCandidates.current.length < 64) {
+                earlyCandidates.current.push(signal);
             }
         });
 
@@ -998,7 +906,6 @@ export const DirectCallProvider = ({ children }) => {
     }, [
         token,
         createPeerConnection,
-        flushPendingIceCandidates,
         scheduleAutoClose,
         resetCallState,
         failCall,
