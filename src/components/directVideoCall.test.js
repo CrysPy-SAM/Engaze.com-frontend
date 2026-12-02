@@ -229,7 +229,7 @@ it("waits for the authenticated socket before accepting a cold-start Android not
     window.EngazeNativeNotifications = {
         getInitialAction: () => JSON.stringify({ action: "accept", callId, callerId }),
     };
-    window.RTCPeerConnection = jest.fn(() => ({ close: jest.fn() }));
+    window.RTCPeerConnection = jest.fn(() => ({ close: jest.fn(), addTrack: jest.fn() }));
     Object.defineProperty(navigator, "mediaDevices", {
         configurable: true,
         value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [] }) },
@@ -270,7 +270,8 @@ it("waits for the authenticated socket before accepting a cold-start Android not
 async function withLifecycleProvider(assertions) {
     const handlers = new Map();
     const track = { stop: jest.fn() };
-    const peer = { close: jest.fn() };
+    const microphone = { stop: jest.fn() };
+    const peer = { close: jest.fn(), addTrack: jest.fn() };
     const socket = {
         connected: true, on: (name, handler) => handlers.set(name, handler),
         connect: jest.fn(), disconnect: jest.fn(), emit: jest.fn(), io: { on: jest.fn() },
@@ -283,7 +284,7 @@ async function withLifecycleProvider(assertions) {
     window.RTCPeerConnection = jest.fn(() => peer);
     Object.defineProperty(navigator, "mediaDevices", {
         configurable: true,
-        value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [track] }) },
+        value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [track, microphone] }) },
     });
     let calls;
     function Probe() {
@@ -297,7 +298,7 @@ async function withLifecycleProvider(assertions) {
     );
     try {
         await waitFor(() => expect(handlers.has("call:incoming")).toBe(true));
-        await assertions({ handlers, current: () => calls, socket, track, peer, command });
+        await assertions({ handlers, current: () => calls, socket, track, microphone, peer, command });
     } finally {
         view.unmount();
         if (originalPeer === undefined) delete window.RTCPeerConnection;
@@ -359,5 +360,26 @@ it.each(["ringing", "negotiation"])("ignores stale terminal events and interrupt
         command.mockResolvedValueOnce({ success: true, callId: "fresh" });
         await act(async () => current().initiateDirectCall({ _id: "callee" }));
         expect(current().callSession.callId).toBe("fresh");
+    });
+});
+
+it("closes the peer and stops all media when initial ICE connectivity times out", async () => {
+    await withLifecycleProvider(async ({ handlers, current, socket, command, track, microphone, peer }) => {
+        jest.useFakeTimers();
+        try {
+            act(() => handlers.get("call:incoming")({ callId: "ice-timeout", caller: { _id: "caller" } }));
+            command.mockResolvedValueOnce({ success: true, callId: "ice-timeout" });
+            await act(async () => current().acceptDirectCall());
+            expect(current().callState).toBe("connecting");
+            await act(async () => jest.advanceTimersByTime(15000));
+            expect(current().callState).toBe("idle");
+            expect(current().callError).toMatch(/media connection/);
+            expect(socket.emit).toHaveBeenCalledWith("call:end", { callId: "ice-timeout" });
+            expect(peer.close).toHaveBeenCalledTimes(1);
+            expect(track.stop).toHaveBeenCalledTimes(1);
+            expect(microphone.stop).toHaveBeenCalledTimes(1);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 });
