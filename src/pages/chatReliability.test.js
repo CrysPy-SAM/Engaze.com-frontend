@@ -241,6 +241,35 @@ describe("Prompt 22: Chat Reliability, Connection Recovery & State Lifecycle", (
         expect(screen.queryByText(/Reconnecting to live chat server/i)).toBeNull();
     });
 
+    test("recovers active chat once when transport and namespace reconnect", async () => {
+        const auth = createMockAuthContext();
+        const view = render(
+            <MemoryRouter initialEntries={["/chat"]}>
+                <AuthContext.Provider value={auth}><ChatPage /></AuthContext.Provider>
+            </MemoryRouter>
+        );
+        fireEvent.click((await screen.findAllByText("Sarah Parker"))[0]);
+        await waitFor(() => expect(auth.getConversationMessages).toHaveBeenCalled());
+        auth.getConversationMessages.mockClear();
+        mockSocketInstance.emit.mockClear();
+
+        await act(async () => {
+            mockIoEvents.reconnect?.();
+            mockSocketInstance.connected = true;
+            mockSocketEvents.connect();
+        });
+
+        expect(mockSocketInstance.emit.mock.calls.filter(([event]) => event === "chat:join")).toHaveLength(1);
+        expect(mockSocketInstance.emit.mock.calls.filter(([event]) => event === "chat:read")).toHaveLength(1);
+        expect(auth.getConversationMessages).toHaveBeenCalledTimes(1);
+        const manager = mockSocketInstance.io;
+        const attempt = mockIoEvents.reconnect_attempt;
+        const failed = mockIoEvents.reconnect_failed;
+        view.unmount();
+        expect(manager.off).toHaveBeenCalledWith("reconnect_attempt", attempt);
+        expect(manager.off).toHaveBeenCalledWith("reconnect_failed", failed);
+    });
+
     test("6. HTTP fallback works independently when Socket.IO is disconnected", async () => {
         const mockAuth = createMockAuthContext();
         if (mockSocketInstance) mockSocketInstance.connected = false;
