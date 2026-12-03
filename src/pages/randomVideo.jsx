@@ -806,12 +806,25 @@ function RandomVideoPage() {
             handleRemoteSignal(signalData, sigCallId);
         });
 
-        socket.on("random:call-ended", ({ reason }) => {
+        const releaseCallMedia = () => {
             mediaSessionTokenRef.current += 1;
+            activeCallIdRef.current = null;
             stopLocalMedia();
             cleanupPeerConnection();
-            setCallState("ended");
             setPartnerConsented(false);
+        };
+
+        socket.on("disconnect", () => {
+            releaseCallMedia();
+            setCallId(null);
+            setPartner(null);
+            setCallState("idle");
+        });
+
+        socket.on("random:call-ended", ({ callId: endedCallId, reason } = {}) => {
+            if (!endedCallId || endedCallId !== activeCallIdRef.current) return;
+            releaseCallMedia();
+            setCallState("ended");
             let notice = "Call has ended.";
             if (reason === "declined_by_partner") {
                 notice = "Your match chose not to connect.";
@@ -846,9 +859,9 @@ function RandomVideoPage() {
             mediaSessionTokenRef.current += 1;
             stopLocalMedia();
             cleanupPeerConnection();
-            if (socketRef.current) {
-                socketRef.current.disconnect();
-            }
+            socket.off("disconnect");
+            socket.disconnect();
+            if (socketRef.current === socket) socketRef.current = null;
         };
     }, [token, navigate, initializeMedia, createPeerConnection, handleRemoteSignal, attemptIceRestart, cleanupPeerConnection, stopLocalMedia, showToast]);
 
