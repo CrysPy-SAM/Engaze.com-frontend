@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import server from "../environment";
 
 export const AuthContext = createContext({});
+let sessionGeneration = 0;
 
 // Base API client pointing to /api/v1 with 60s timeout for Render free tier wakeups
 const api = axios.create({
@@ -20,6 +21,7 @@ api.interceptors.request.use(
         if (token && !config.headers.Authorization) {
             config.headers.Authorization = `Bearer ${token}`;
         }
+        config.engazeSessionGeneration = sessionGeneration;
         config.engazeRequestToken = config.headers.Authorization?.startsWith("Bearer ")
             ? config.headers.Authorization.slice(7) : null;
         return config;
@@ -49,6 +51,7 @@ export const AuthProvider = ({ children }) => {
     const router = useNavigate();
 
     const clearSession = useCallback(() => {
+        sessionGeneration += 1;
         localStorage.removeItem("token");
         iceCache.current = null;
         activeChatConvIdRef.current = null;
@@ -74,7 +77,8 @@ export const AuthProvider = ({ children }) => {
             return;
         }
 
-        const isCurrent = () => localStorage.getItem("token") === savedToken;
+        const generation = sessionGeneration;
+        const isCurrent = () => generation === sessionGeneration && localStorage.getItem("token") === savedToken;
         try {
             const response = await api.get("/users/profile/me");
             if (!isCurrent()) return;
@@ -168,7 +172,8 @@ export const AuthProvider = ({ children }) => {
         const interceptor = api.interceptors.response.use(
             (response) => {
                 const requestToken = response.config?.engazeRequestToken;
-                if (requestToken !== undefined && requestToken !== localStorage.getItem("token")) {
+                if (requestToken !== undefined && (response.config.engazeSessionGeneration !== sessionGeneration ||
+                    requestToken !== localStorage.getItem("token"))) {
                     throw new Error("Session changed while the request was in flight");
                 }
                 return response;
@@ -176,7 +181,7 @@ export const AuthProvider = ({ children }) => {
             (error) => {
                 const requestToken = error.config?.engazeRequestToken;
                 if (error.response?.status === httpStatus.UNAUTHORIZED && requestToken &&
-                    requestToken === localStorage.getItem("token")) {
+                    error.config.engazeSessionGeneration === sessionGeneration && requestToken === localStorage.getItem("token")) {
                     clearSession();
                     router("/auth");
                 }
