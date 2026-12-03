@@ -323,27 +323,18 @@ function ChatPage() {
             }
         });
 
-        socket.io.on("reconnect_attempt", () => {
+        const onReconnectAttempt = () => {
             setConnectionStatus("reconnecting");
             const freshToken = localStorage.getItem("token");
             if (freshToken) {
                 socket.auth = { token: freshToken };
             }
-        });
+        };
 
-        socket.io.on("reconnect", () => {
-            setConnectionStatus("connected");
-            const activeConv = activeConvRef.current;
-            if (activeConv?._id) {
-                socket.emit("chat:join", { conversationId: activeConv._id });
-                socket.emit("chat:read", { conversationId: activeConv._id });
-                recoverMissedMessages(activeConv._id);
-            }
-        });
-
-        socket.io.on("reconnect_failed", () => {
-            setConnectionStatus("offline");
-        });
+        const onReconnectFailed = () => setConnectionStatus("offline");
+        socket.io.on("reconnect_attempt", onReconnectAttempt);
+        socket.io.on("reconnect_failed", onReconnectFailed);
+        // Namespace connect handles recovery after initial connection and reconnect.
 
         // Incoming real-time message handler
         socket.on("chat:new-message", (newMsg) => {
@@ -573,6 +564,8 @@ function ChatPage() {
             if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
             Object.values(pendingTimeoutsRef.current).forEach(clearTimeout);
             pendingTimeoutsRef.current = {};
+            socket.io.off?.("reconnect_attempt", onReconnectAttempt);
+            socket.io.off?.("reconnect_failed", onReconnectFailed);
             socket.removeAllListeners();
             socket.disconnect();
         };
