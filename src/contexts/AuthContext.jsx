@@ -17,12 +17,15 @@ const api = axios.create({
 api.interceptors.request.use(
     (config) => {
         const token = localStorage.getItem("token");
-        if (token) {
+        if (token && !config.headers.Authorization) {
             config.headers.Authorization = `Bearer ${token}`;
         }
+        config.engazeRequestToken = config.headers.Authorization?.startsWith("Bearer ")
+            ? config.headers.Authorization.slice(7) : null;
         return config;
     },
-    (error) => Promise.reject(error)
+    (error) => { throw error; },
+    { synchronous: true }
 );
 
 export const AuthProvider = ({ children }) => {
@@ -45,6 +48,24 @@ export const AuthProvider = ({ children }) => {
     const [incomingRequestsCount, setIncomingRequestsCount] = useState(0);
     const router = useNavigate();
 
+    const clearSession = useCallback(() => {
+        localStorage.removeItem("token");
+        iceCache.current = null;
+        activeChatConvIdRef.current = null;
+        setActiveChatConversationId(null);
+        setToken(null);
+        setUserData(null);
+        setLoading(false);
+        setNotifications([]);
+        setUnreadNotificationCount(0);
+        setUnreadChatCount(0);
+        setUnseenMissedCallCount(0);
+        setLikesYouCount(0);
+        setUnreadLikesCount(0);
+        setUnreadRequestsCount(0);
+        setIncomingRequestsCount(0);
+    }, []);
+
     // Check token and fetch user profile on initial mount
     const checkAuth = useCallback(async () => {
         const savedToken = localStorage.getItem("token");
@@ -53,14 +74,17 @@ export const AuthProvider = ({ children }) => {
             return;
         }
 
+        const isCurrent = () => localStorage.getItem("token") === savedToken;
         try {
             const response = await api.get("/users/profile/me");
+            if (!isCurrent()) return;
             if (response.data && response.data.profile) {
                 setUserData(response.data.profile);
                 setToken(savedToken);
                 // Hydrate unread chat count authoritative badge on login/mount
                 api.get("/conversations/unread-count")
                     .then((res) => {
+                        if (!isCurrent()) return;
                         if (res.data && typeof res.data.unreadCount === "number") {
                             const activeId = activeChatConvIdRef.current;
                             if (activeId && res.data.conversationsUnread && typeof res.data.conversationsUnread[activeId] === "number") {
@@ -75,6 +99,7 @@ export const AuthProvider = ({ children }) => {
                 // Hydrate unseen missed call count authoritative badge on login/mount
                 api.get("/calls/missed-count")
                     .then((res) => {
+                        if (!isCurrent()) return;
                         if (res.data && typeof res.data.count === "number") {
                             setUnseenMissedCallCount(res.data.count);
                         }
@@ -84,6 +109,7 @@ export const AuthProvider = ({ children }) => {
                 // Hydrate unread notifications, unread likes, and unread requests counts
                 api.get("/notifications/unread-count")
                     .then((res) => {
+                        if (!isCurrent()) return;
                         if (res.data) {
                             if (typeof res.data.unreadCount === "number") {
                                 setUnreadNotificationCount(res.data.unreadCount);
@@ -101,6 +127,7 @@ export const AuthProvider = ({ children }) => {
                 // Hydrate pending likes count
                 api.get("/matches/likes-you?page=1&limit=1")
                     .then((res) => {
+                        if (!isCurrent()) return;
                         if (res.data?.pagination && typeof res.data.pagination.total === "number") {
                             setLikesYouCount(res.data.pagination.total);
                         }
@@ -110,6 +137,7 @@ export const AuthProvider = ({ children }) => {
                 // Hydrate pending incoming requests count
                 api.get("/matches/requests/incoming")
                     .then((res) => {
+                        if (!isCurrent()) return;
                         if (res.data && typeof res.data.count === "number") {
                             setIncomingRequestsCount(res.data.count);
                         }
@@ -117,20 +145,19 @@ export const AuthProvider = ({ children }) => {
                     .catch(() => {});
             }
         } catch (err) {
+            if (!isCurrent()) return;
             // Only clear token if server explicitly rejected auth with 401 or 403
             if (err.response && (err.response.status === httpStatus.UNAUTHORIZED || err.response.status === httpStatus.FORBIDDEN)) {
                 console.warn("Stored token is invalid or expired, resetting session.");
-                localStorage.removeItem("token");
-                setUserData(null);
-                setToken(null);
+                clearSession();
             } else {
                 console.warn("Could not reach profile endpoint, retaining existing session token.");
                 setToken(savedToken);
             }
         } finally {
-            setLoading(false);
+            if (isCurrent()) setLoading(false);
         }
-    }, []);
+    }, [clearSession]);
 
     useEffect(() => {
         checkAuth();
@@ -139,15 +166,19 @@ export const AuthProvider = ({ children }) => {
     // Response interceptor to handle session expiration globally
     useEffect(() => {
         const interceptor = api.interceptors.response.use(
-            (response) => response,
+            (response) => {
+                const requestToken = response.config?.engazeRequestToken;
+                if (requestToken !== undefined && requestToken !== localStorage.getItem("token")) {
+                    throw new Error("Session changed while the request was in flight");
+                }
+                return response;
+            },
             (error) => {
-                if (error.response && error.response.status === httpStatus.UNAUTHORIZED) {
-                    if (localStorage.getItem("token")) {
-                        localStorage.removeItem("token");
-                        setUserData(null);
-                        setToken(null);
-                        router("/auth");
-                    }
+                const requestToken = error.config?.engazeRequestToken;
+                if (error.response?.status === httpStatus.UNAUTHORIZED && requestToken &&
+                    requestToken === localStorage.getItem("token")) {
+                    clearSession();
+                    router("/auth");
                 }
                 return Promise.reject(error);
             }
@@ -156,7 +187,7 @@ export const AuthProvider = ({ children }) => {
         return () => {
             api.interceptors.response.eject(interceptor);
         };
-    }, [router]);
+    }, [clearSession, router]);
 
     // 1. REGISTER
     const handleRegister = useCallback(async (name, username, password) => {
@@ -174,6 +205,7 @@ export const AuthProvider = ({ children }) => {
             if (response.status === httpStatus.CREATED) {
                 const newToken = response.data.token;
                 if (newToken) {
+                    clearSession();
                     localStorage.setItem("token", newToken);
                     setToken(newToken);
                     setUserData(response.data.user);
@@ -196,7 +228,7 @@ export const AuthProvider = ({ children }) => {
             }
             throw new Error(msg);
         }
-    }, [router]);
+    }, [clearSession, router]);
 
     // 2. LOGIN
     const handleLogin = useCallback(async (username, password) => {
@@ -212,6 +244,7 @@ export const AuthProvider = ({ children }) => {
 
             if (response.status === httpStatus.OK) {
                 const newToken = response.data.token;
+                clearSession();
                 localStorage.setItem("token", newToken);
                 setToken(newToken);
                 setUserData(response.data.user);
@@ -233,7 +266,7 @@ export const AuthProvider = ({ children }) => {
             }
             throw new Error(msg);
         }
-    }, [router]);
+    }, [clearSession, router]);
 
     // 2b. GOOGLE LOGIN / SIGNUP
     const handleGoogleLogin = useCallback(async (idToken) => {
@@ -249,6 +282,7 @@ export const AuthProvider = ({ children }) => {
             if (response.status === httpStatus.OK || response.status === httpStatus.CREATED) {
                 const newToken = response.data.token;
                 if (newToken) {
+                    clearSession();
                     localStorage.setItem("token", newToken);
                     setToken(newToken);
                     setUserData(response.data.user);
@@ -275,7 +309,7 @@ export const AuthProvider = ({ children }) => {
             }
             throw new Error(msg);
         }
-    }, [router]);
+    }, [clearSession, router]);
 
     // 2b. REGISTER FCM DEVICE TOKEN
     const registerDeviceToken = useCallback(async (deviceToken) => {
@@ -322,20 +356,21 @@ export const AuthProvider = ({ children }) => {
 
     // 3. LOGOUT
     const handleLogout = useCallback(() => {
-        if (typeof window !== "undefined" && window.EngazeNativeNotifications?.getFcmToken) {
+        const sessionToken = localStorage.getItem("token");
+        if (sessionToken && window.EngazeNativeNotifications?.getFcmToken) {
             try {
-                const currentToken = window.EngazeNativeNotifications.getFcmToken();
-                if (currentToken) {
-                    api.delete("/users/device-token", { data: { token: currentToken } }).catch(() => {});
+                const deviceToken = window.EngazeNativeNotifications.getFcmToken();
+                if (deviceToken) {
+                    api.delete("/users/device-token", {
+                        headers: { Authorization: `Bearer ${sessionToken}` },
+                        data: { token: deviceToken },
+                    }).catch(() => {});
                 }
             } catch (ignored) {}
         }
-        localStorage.removeItem("token");
-        iceCache.current = null;
-        setToken(null);
-        setUserData(null);
+        clearSession();
         router("/auth");
-    }, [router]);
+    }, [clearSession, router]);
 
     // 4. GET PROFILE
     const getProfile = useCallback(async () => {
