@@ -439,7 +439,6 @@ export const DirectCallProvider = ({ children }) => {
         const generation = ++callGeneration.current;
         const socket = socketRef.current;
         commandPending.current = true;
-        clearTimeout(ringingTimer.current);
         dismissNativeCall(session.callId, true);
         ringtone.stop();
 
@@ -452,6 +451,9 @@ export const DirectCallProvider = ({ children }) => {
             const pc = await createPeerConnection(session, stream);
             if (!pc || generation !== callGeneration.current) return;
 
+            // The server can commit acceptance once this command is sent. Until then,
+            // retain the ringing deadline even if media permission remains unanswered.
+            clearTimeout(ringingTimer.current);
             await sendCallCommand(socket, "call:accept", { callId: session.callId });
             if (generation !== callGeneration.current) return;
             socket.emit("call:join", {
@@ -584,13 +586,13 @@ export const DirectCallProvider = ({ children }) => {
         clearTimeout(autoCloseTimeoutRef.current);
         callSessionRef.current = session;
         setCallSession(session);
+        if (remaining !== null) scheduleRingingExpiry(callId, remaining);
         if (actionData.action === "accept") {
             acceptDirectCall();
         } else {
             setCallState("incoming_ringing");
             setStatusMessage(`Incoming ${session.callType} call from ${session.partner.name}...`);
             ringtone.startRing("incoming");
-            scheduleRingingExpiry(callId, remaining);
         }
     }, [acceptDirectCall, failCall, rememberClosedCall, scheduleRingingExpiry]);
     const handleNativeActionRef = useRef(handleNativeAction);
