@@ -453,3 +453,35 @@ it("ignores old cancellation and expired socket events without dismissing a newe
         else window.EngazeNativeNotifications = bridge;
     }
 });
+
+it("leaves connecting when permission is unanswered past the ringing deadline", async () => {
+    await withLifecycleProvider(async ({ handlers, current, command, track }) => {
+        jest.useFakeTimers();
+        try {
+            let releaseMedia;
+            navigator.mediaDevices.getUserMedia.mockImplementationOnce(
+                () => new Promise((resolve) => { releaseMedia = resolve; })
+            );
+            act(() => handlers.get("call:incoming")({
+                callId: "media-pending", caller: { _id: "caller" }, expiresAt: 35000, serverTime: 34000,
+            }));
+            let accepting;
+            await act(async () => { accepting = current().acceptDirectCall(); });
+            expect(current().callState).toBe("connecting");
+
+            // No terminal socket event is delivered while the permission dialog is open.
+            await act(async () => jest.advanceTimersByTime(1000));
+            expect(current().callState).toBe("idle");
+            expect(current().callError).toMatch(/no longer ringing/);
+
+            await act(async () => {
+                releaseMedia({ getTracks: () => [track] });
+                await accepting;
+            });
+            expect(track.stop).toHaveBeenCalledTimes(1);
+            expect(command).not.toHaveBeenCalled();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+});
