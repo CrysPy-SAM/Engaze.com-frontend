@@ -70,7 +70,6 @@ public class EngazeFirebaseMessagingService extends FirebaseMessagingService {
     @Override
     public void onNewToken(@NonNull String token) {
         super.onNewToken(token);
-        Log.d(TAG, "Refreshed FCM token: " + token);
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         prefs.edit().putString(KEY_FCM_TOKEN, token).apply();
@@ -85,7 +84,6 @@ public class EngazeFirebaseMessagingService extends FirebaseMessagingService {
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         super.onMessageReceived(remoteMessage);
-        Log.d(TAG, "FCM message received from: " + remoteMessage.getFrom());
 
         Map<String, String> data = remoteMessage.getData();
         if (data == null || data.isEmpty()) {
@@ -188,7 +186,7 @@ public class EngazeFirebaseMessagingService extends FirebaseMessagingService {
                 return getCircularBitmap(raw);
             }
         } catch (Exception e) {
-            Log.d(TAG, "Could not fetch avatar: " + e.getMessage());
+            Log.d(TAG, "Could not fetch notification avatar");
         }
         return null;
     }
