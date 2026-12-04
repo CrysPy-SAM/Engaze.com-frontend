@@ -45,7 +45,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private boolean handleExternalUrl(String url) {
-        if (url != null && (
+        if (ExternalNavigationPolicy.isHttps(url) && (
             url.endsWith(".apk") || 
             url.contains(".apk?") || 
             url.contains("/download/") || 
@@ -61,7 +61,7 @@ public class MainActivity extends BridgeActivity {
                 }
                 return true;
             } catch (Exception e) {
-                e.printStackTrace();
+                Log.w(TAG, "Unable to launch external navigation.");
             }
         }
         return false;
@@ -222,7 +222,7 @@ public class MainActivity extends BridgeActivity {
                                 targetUrl.startsWith("https://enagaze-com-backend.onrender.com/");
 
             if (!isTrusted) {
-                Log.w(TAG, "[openBrowser] Untrusted or invalid URL rejected: " + targetUrl + ". Using official release URL.");
+                Log.w(TAG, "Rejected update URL. Using official release URL.");
                 targetUrl = "https://github.com/CrysPy-SAM/Engaze.com-frontend/releases/latest/download/Engaze.apk";
             }
 
@@ -285,7 +285,7 @@ public class MainActivity extends BridgeActivity {
             WebView webView = this.bridge != null ? this.bridge.getWebView() : null;
             if (webView != null) {
                 webView.post(() -> {
-                    String script = "window.dispatchEvent(new CustomEvent('nativeFcmToken', { detail: { token: '" + token + "' } }));";
+                    String script = "window.dispatchEvent(new CustomEvent('nativeFcmToken', { detail: { token: " + JSONObject.quote(token) + " } }));";
                     webView.evaluateJavascript(script, null);
                 });
             }
@@ -349,6 +349,7 @@ public class MainActivity extends BridgeActivity {
         mainWebView.addJavascriptInterface(new NativeNotificationBridge(), "EngazeNativeNotifications");
 
         DownloadListener downloadListener = (url, userAgent, contentDisposition, mimetype, contentLength) -> {
+            if (!ExternalNavigationPolicy.isHttps(url)) return;
             try {
                 Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -357,7 +358,7 @@ public class MainActivity extends BridgeActivity {
                     popupDialog.dismiss();
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                Log.w(TAG, "Unable to launch external download.");
             }
         };
         mainWebView.setDownloadListener(downloadListener);
