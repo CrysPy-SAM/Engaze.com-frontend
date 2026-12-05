@@ -256,13 +256,16 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                         pt: "var(--safe-top, 0px)",
                     }}
                 >
-                    <Container maxWidth="xl" sx={{ px: { xs: 2, sm: 3 } }}>
+                    <Container maxWidth="xl" sx={{
+                        pl: { xs: "max(16px, var(--safe-left))", md: 3 },
+                        pr: { xs: "max(16px, var(--safe-right))", md: 3 },
+                    }}>
                         <Toolbar
                             disableGutters
                             sx={{
                                 display: "flex",
                                 justifyContent: "space-between",
-                                height: { xs: 58, sm: 66 },
+                                minHeight: { xs: 56, md: 66 },
                             }}
                         >
                             {/* Official Engaze Brand Logo */}
@@ -353,8 +356,8 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                 <IconButton
                                     onClick={handleNotificationMenuOpen}
                                     sx={{
-                                        width: { xs: 34, sm: 38 },
-                                        height: { xs: 34, sm: 38 },
+                                        width: { xs: 44, md: 38 },
+                                        height: { xs: 44, md: 38 },
                                         borderRadius: "50%",
                                         bgcolor: isNotifOpen ? "rgba(37, 137, 216, 0.2)" : "rgba(255, 255, 255, 0.06)",
                                         color: unreadNotificationCount > 0 ? BRAND_COLORS.brandBlue : "#F8FAFC",
@@ -800,27 +803,30 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
             </AppBar>
         )}
 
-            {/* Mobile Bottom Navigation Bar (True Native iOS/Android Dating App Style) */}
+            {/* Mobile bottom navigation */}
             {isMobile && !hideBottomNav && (
                 <Paper
-                    elevation={12}
+                    component="nav"
+                    aria-label="App navigation"
+                    square
+                    elevation={0}
                     sx={{
                         position: "fixed",
                         bottom: 0,
                         left: 0,
                         right: 0,
-                        backgroundColor: "rgba(10, 17, 28, 0.94)",
+                        backgroundColor: "rgba(15, 23, 37, 0.94)",
                         backdropFilter: "blur(24px)",
                         WebkitBackdropFilter: "blur(24px)",
                         borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-around",
+                        display: "grid",
+                        gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))`,
+                        gridAutoRows: "var(--mobile-tab-height)",
                         zIndex: 1200,
-                        pt: 1,
-                        pb: "max(12px, var(--safe-bottom, 0px))",
-                        px: 1,
-                        boxShadow: "0 -4px 24px rgba(0, 0, 0, 0.5)",
+                        pb: "var(--mobile-tab-bottom)",
+                        pl: "max(8px, var(--safe-left))",
+                        pr: "max(8px, var(--safe-right))",
+                        boxShadow: "0 -4px 20px rgba(0, 0, 0, 0.18)",
                     }}
                 >
                     {navItems.map((item) => {
@@ -829,30 +835,39 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                             <IconButton
                                 key={item.path}
                                 onClick={() => navigate(item.path)}
+                                aria-current={active ? "page" : undefined}
+                                aria-label={item.ariaLabel || item.label}
                                 sx={{
                                     display: "flex",
                                     flexDirection: "column",
                                     alignItems: "center",
                                     justifyContent: "center",
-                                    gap: 0.3,
-                                    py: 0.6,
-                                    px: 1.4,
+                                    gap: 0.25,
+                                    p: 0,
+                                    minWidth: 0,
                                     borderRadius: "16px",
-                                    color: active ? BRAND_COLORS.brandBlue : "#8E9CAE",
+                                    color: active ? "#8ACBFF" : "#A4B1C4",
                                     transition: "all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)",
                                     "&:hover": {
-                                        color: active ? BRAND_COLORS.brandBlue : BRAND_COLORS.deepNavy,
+                                        color: active ? "#8ACBFF" : BRAND_COLORS.deepNavy,
                                     },
                                     "&:active": {
                                         transform: "scale(0.92)",
                                     },
                                 }}
                             >
-                                <Box sx={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                                <Box sx={{
+                                    position: "relative",
+                                    width: 44,
+                                    height: 27,
+                                    borderRadius: "999px",
+                                    bgcolor: active ? "rgba(68, 162, 242, 0.16)" : "transparent",
+                                    display: "grid",
+                                    placeItems: "center",
+                                }}>
                                     {React.cloneElement(item.icon, {
                                         sx: {
-                                            fontSize: 24,
-                                            filter: active ? "drop-shadow(0 2px 6px rgba(37, 137, 216, 0.35))" : "none",
+                                            fontSize: 21,
                                         },
                                     })}
                                     {item.badge && (
@@ -861,8 +876,8 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                             aria-label={item.ariaLabel || `${item.label}, ${item.badge} unread`}
                                             sx={{
                                                 position: "absolute",
-                                                top: -4,
-                                                right: -8,
+                                                top: -3,
+                                                left: "65%",
                                                 minWidth: 16,
                                                 height: 16,
                                                 borderRadius: "9999px",
@@ -891,10 +906,10 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                 <Typography
                                     variant="caption"
                                     sx={{
-                                        fontSize: "0.68rem",
-                                        fontWeight: active ? 800 : 500,
-                                        color: active ? BRAND_COLORS.brandBlue : BRAND_COLORS.textSecondary,
-                                        letterSpacing: "0.2px",
+                                        fontSize: "0.6875rem",
+                                        fontWeight: active ? 750 : 600,
+                                        color: "inherit",
+                                        lineHeight: 1.2,
                                     }}
                                 >
                                     {item.label}
