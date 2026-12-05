@@ -299,7 +299,7 @@ export default function Authentication() {
             spacing={0}
             component="main"
             sx={{
-                minHeight: "100vh",
+                minHeight: "var(--screen-height)",
                 bgcolor: "#FFFDFB",
                 width: "100%",
                 m: 0,
@@ -588,7 +588,7 @@ export default function Authentication() {
                     flexDirection: "column",
                     justifyContent: "center",
                     alignItems: "center",
-                    minHeight: "100vh",
+                    minHeight: "var(--screen-height)",
                     p: { xs: 0, sm: 4, md: 6, lg: 8 },
                     boxSizing: "border-box",
                     width: "100%",
@@ -609,7 +609,7 @@ export default function Authentication() {
                         border: { xs: "none", sm: "1px solid rgba(255, 193, 181, 0.35)" },
                         boxSizing: "border-box",
                         mx: "auto",
-                        minHeight: { xs: "100vh", sm: "auto" },
+                        minHeight: { xs: "var(--screen-height)", sm: "auto" },
                         display: "flex",
                         flexDirection: "column",
                         justifyContent: "center",
@@ -630,7 +630,8 @@ export default function Authentication() {
                             sx={{
                                 color: "#142B45",
                                 bgcolor: "rgba(20, 43, 69, 0.05)",
-                                p: 1,
+                                width: 44,
+                                height: 44,
                                 "&:active": { transform: "scale(0.92)" },
                             }}
                         >
@@ -642,7 +643,7 @@ export default function Authentication() {
                             textColor="#142B45"
                             onClick={() => navigate("/")}
                         />
-                        <Box sx={{ width: 40 }} />
+                        <Box sx={{ width: 44 }} />
                     </Box>
 
                     {/* Form Title & Description */}
