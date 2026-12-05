@@ -873,7 +873,7 @@ export default function LandingPage() {
     };
 
     return (
-        <Box sx={{ minHeight: "100vh", backgroundColor: "#FFFDF9", color: "#0D0E15", overflowX: "hidden" }}>
+        <Box sx={{ minHeight: "var(--screen-height)", backgroundColor: "#FFFDF9", color: "#0D0E15", overflowX: "clip" }}>
             {/* ============================================================
                 1. FLOATING PILL NAVIGATION BAR
                 Clean, rounded pill with 2.5px dark border & pop shadow.
@@ -884,7 +884,8 @@ export default function LandingPage() {
                     position: "sticky",
                     top: { xs: "calc(var(--safe-top, 0px) + 8px)", md: 16 },
                     zIndex: 1100,
-                    px: { xs: 2, sm: 3, md: 4 },
+                    pl: { xs: "max(12px, var(--safe-left))", sm: 3, md: 4 },
+                    pr: { xs: "max(12px, var(--safe-right))", sm: 3, md: 4 },
                     display: "flex",
                     justifyContent: "center",
                     pointerEvents: "none",
@@ -900,8 +901,8 @@ export default function LandingPage() {
                         border: "1.5px solid rgba(20, 43, 69, 0.08)",
                         borderRadius: "9999px",
                         boxShadow: "0 8px 24px rgba(37, 137, 216, 0.10)",
-                        px: { xs: 2, sm: 3, md: 3.5 },
-                        py: { xs: 0.75, md: 1.0 },
+                        px: { xs: 1.5, sm: 3, md: 3.5 },
+                        py: { xs: 0.5, md: 1.0 },
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
@@ -956,7 +957,7 @@ export default function LandingPage() {
                     </Stack>
 
                     {/* Right Action CTA Buttons */}
-                    <Stack direction="row" spacing={1.2} alignItems="center">
+                    <Stack direction="row" spacing={{ xs: 0.5, sm: 1.2 }} alignItems="center">
                         <Button
                             component={Link}
                             to="/auth"
@@ -1009,8 +1010,10 @@ export default function LandingPage() {
                             sx={{
                                 backgroundColor: "#2589D8",
                                 color: "#FFFFFF",
-                                px: { xs: 2.2, sm: 2.8 },
+                                px: { xs: 1.5, sm: 2.8 },
                                 py: { xs: 0.75, sm: 0.95 },
+                                minHeight: { xs: 44, sm: "auto" },
+                                whiteSpace: "nowrap",
                                 fontSize: { xs: "0.82rem", sm: "0.90rem" },
                                 display: "inline-flex",
                                 alignItems: "center",
@@ -1033,7 +1036,7 @@ export default function LandingPage() {
                                     height: 20,
                                     borderRadius: "50%",
                                     backgroundColor: "#FFFFFF",
-                                    display: "flex",
+                                    display: { xs: "none", sm: "flex" },
                                     alignItems: "center",
                                     justifyContent: "center",
                                     color: "#2589D8",
@@ -1053,7 +1056,8 @@ export default function LandingPage() {
                             sx={{
                                 display: { xs: "inline-flex", lg: "none" },
                                 color: "#0A1A4A",
-                                p: 0.6,
+                                width: 44,
+                                height: 44,
                             }}
                         >
                             <MenuRoundedIcon sx={{ fontSize: 24 }} />
@@ -1079,7 +1083,7 @@ export default function LandingPage() {
                         borderRadius: "24px",
                         boxShadow: "0 20px 48px rgba(20, 43, 69, 0.16), 0 4px 12px rgba(255, 216, 200, 0.4)",
                         p: { xs: 2, sm: 2.5 },
-                        maxHeight: "88vh",
+                        maxHeight: "calc(var(--screen-height) - var(--safe-top) - var(--safe-bottom) - 20px)",
                         overflowY: "auto",
                     },
                 }}
@@ -1584,10 +1588,9 @@ export default function LandingPage() {
                     {/* Call to Action Buttons */}
                     <Stack
                         direction={{ xs: "column", sm: "row" }}
-                        spacing={1.8}
                         justifyContent="center"
                         alignItems="center"
-                        sx={{ mt: { xs: 3, sm: 4 }, width: "100%", flexWrap: "wrap", gap: 1.5 }}
+                        sx={{ mt: { xs: 2, sm: 4 }, width: "100%", flexWrap: "wrap", gap: 1.5 }}
                     >
                         <Button
                             component={Link}
@@ -1647,6 +1650,7 @@ export default function LandingPage() {
                             variant="outlined"
                             startIcon={<AndroidRoundedIcon sx={{ color: "#0A8A42", fontSize: 21 }} />}
                             sx={{
+                                display: { xs: "none", sm: "inline-flex" },
                                 backgroundColor: "rgba(255, 255, 255, 0.95)",
                                 backdropFilter: "blur(6px)",
                                 color: "#0D2B45",
