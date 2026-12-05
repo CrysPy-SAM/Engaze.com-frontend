@@ -156,8 +156,8 @@ function DiscoveryPage() {
                 <IconButton
                     onClick={() => setFilterDialogOpen(true)}
                     sx={{
-                        width: { xs: 36, sm: 40 },
-                        height: { xs: 36, sm: 40 },
+                        width: { xs: 44, md: 40 },
+                        height: { xs: 44, md: 40 },
                         borderRadius: "50%",
                         bgcolor: "rgba(255, 255, 255, 0.06)",
                         border: "1.5px solid rgba(255, 255, 255, 0.14)",
@@ -514,16 +514,17 @@ function DiscoveryPage() {
     const dragDistance = Math.hypot(dragOffset.x, dragOffset.y);
     const dragProgress = Math.min(1, dragDistance / 150);
     const rotateDeg = Math.min(14, Math.max(-14, dragOffset.x * 0.07));
+    const mobileCardHeight = "clamp(288px, calc(var(--screen-height) - var(--safe-top) - var(--mobile-nav-height) - 164px), 580px)";
 
     return (
         <Box
             sx={{
-                minHeight: "100vh",
+                minHeight: "var(--screen-height)",
                 backgroundColor: "#0A111C",
                 color: "#F8FAFC",
                 display: "flex",
                 flexDirection: "column",
-                overflowX: "hidden",
+                overflowX: "clip",
                 userSelect: "none",
             }}
         >
@@ -540,7 +541,7 @@ function DiscoveryPage() {
                     justifyContent: "center",
                     px: { xs: 1.5, sm: 2, md: 3 },
                     pt: { xs: 1.5, sm: 2 },
-                    pb: { xs: "calc(var(--safe-bottom, 0px) + 80px)", md: 4 },
+                    pb: { xs: "calc(var(--mobile-nav-height) + 12px)", md: 4 },
                     maxWidth: 520,
                     width: "100%",
                     mx: "auto",
@@ -552,8 +553,8 @@ function DiscoveryPage() {
                         <Skeleton
                             variant="rounded"
                             width="100%"
-                            height="min(560px, calc(100dvh - 200px))"
                             sx={{
+                                height: { xs: mobileCardHeight, sm: 540, md: 580 },
                                 borderRadius: "28px",
                                 bgcolor: "rgba(255, 255, 255, 0.04)",
                                 boxShadow: "0 20px 40px rgba(0,0,0,0.4)",
@@ -640,9 +641,7 @@ function DiscoveryPage() {
                         <Box
                             sx={{
                                 width: "100%",
-                                height: { xs: "calc(100dvh - 215px)", sm: 540, md: 580 },
-                                minHeight: { xs: 450, sm: 490 },
-                                maxHeight: { xs: 580, sm: 620 },
+                                height: { xs: mobileCardHeight, sm: 540, md: 580 },
                                 position: "relative",
                                 perspective: 1000,
                             }}
@@ -1019,10 +1018,10 @@ function DiscoveryPage() {
                         {/* TACTILE 4-BUTTON TINDER ACTION DOCK (Yellow Reset, Red Nope, Pink Heart, Blue Super Like) */}
                         <Stack
                             direction="row"
-                            spacing={{ xs: 2.2, sm: 3 }}
+                            spacing={{ xs: 1.5, sm: 3 }}
                             alignItems="center"
                             justifyContent="center"
-                            sx={{ mt: { xs: 2.5, sm: 3 } }}
+                            sx={{ mt: { xs: 2, sm: 3 } }}
                         >
                             {/* 1. Yellow Reset Passed Profiles Button (↺) */}
                             <Tooltip title="Reset Passed Profiles">
@@ -1063,8 +1062,8 @@ function DiscoveryPage() {
                                     disabled={loading || !currentProfile}
                                     className="btn-tactile-action"
                                     sx={{
-                                        width: { xs: 66, sm: 74 },
-                                        height: { xs: 66, sm: 74 },
+                                        width: { xs: 60, sm: 74 },
+                                        height: { xs: 60, sm: 74 },
                                         borderRadius: "50%",
                                         bgcolor: "#142034",
                                         border: "1.5px solid rgba(239, 68, 68, 0.4)",
@@ -1090,8 +1089,8 @@ function DiscoveryPage() {
                                     disabled={loading || !currentProfile}
                                     className="btn-tactile-action"
                                     sx={{
-                                        width: { xs: 66, sm: 74 },
-                                        height: { xs: 66, sm: 74 },
+                                        width: { xs: 60, sm: 74 },
+                                        height: { xs: 60, sm: 74 },
                                         borderRadius: "50%",
                                         bgcolor: BRAND_COLORS.brandBlue,
                                         border: "none",
@@ -1137,7 +1136,12 @@ function DiscoveryPage() {
                         </Stack>
 
                         {/* Keyboard shortcut hint */}
-                        <Typography variant="caption" sx={{ color: BRAND_COLORS.textMuted, mt: 1.5, fontSize: "0.74rem" }}>
+                        <Typography variant="caption" sx={{
+                            color: BRAND_COLORS.textMuted,
+                            mt: 1.5,
+                            fontSize: "0.74rem",
+                            "@media (pointer: coarse)": { display: "none" },
+                        }}>
                             <strong>←</strong> Pass &bull; <strong>↑</strong> Super Like &bull; <strong>→</strong> Like &bull; <strong>Space</strong> Next Photo
                         </Typography>
                     </Box>
