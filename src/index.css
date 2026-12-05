@@ -21,6 +21,26 @@ code {
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --mobile-tab-height: 58px;
+  --mobile-tab-bottom: max(6px, var(--safe-bottom));
+  --mobile-nav-height: calc(var(--mobile-tab-height) + var(--mobile-tab-bottom) + 1px);
+  --screen-height: 100vh;
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --screen-height: 100dvh;
+  }
+}
+
+@media (max-width: 899.95px) and (pointer: coarse) {
+  /* Keep Safari from zooming the layout when a small form field receives focus. */
+  input.MuiInputBase-input,
+  textarea.MuiInputBase-input {
+    font-size: max(16px, 1em);
+  }
 }
 
 /* Mobile App Native Insets - only applies inside installed mobile app (Capacitor) */
