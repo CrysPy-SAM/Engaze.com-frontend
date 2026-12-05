@@ -110,7 +110,7 @@ function HomeComponent() {
     ];
 
     return (
-        <Box sx={{ minHeight: "100vh", backgroundColor: "#0A111C", pb: { xs: 12, md: 6 } }}>
+        <Box sx={{ minHeight: "var(--screen-height)", backgroundColor: "#0A111C", pb: { xs: "calc(var(--mobile-nav-height) + 16px)", md: 6 } }}>
             {/* Unified Bottom Navigation Dock */}
             <Navbar hideTopNav={true} />
 
