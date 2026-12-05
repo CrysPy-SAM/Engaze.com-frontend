@@ -192,6 +192,7 @@ function ChatPage() {
     const [partnerTyping, setPartnerTyping] = useState(false);
 
     // Refs
+    const chatViewportRef = useRef(null);
     const socketRef = useRef(null);
     const messagesEndRef = useRef(null);
     const activeConvRef = useRef(null);
@@ -200,6 +201,27 @@ function ChatPage() {
     const loadConversationsRef = useRef(null);
     const typingTimeoutRef = useRef(null);
     const lastTypingEmitRef = useRef(0);
+
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        const layout = chatViewportRef.current;
+        if (!isMobile || !mobileShowChat || !viewport || !layout) return;
+
+        const resize = () => {
+            // Pinch zoom should still magnify the page normally.
+            if (viewport.scale === 1) {
+                layout.style.setProperty("--chat-height", `${viewport.height}px`);
+            } else {
+                layout.style.removeProperty("--chat-height");
+            }
+        };
+        resize();
+        viewport.addEventListener("resize", resize);
+        return () => {
+            viewport.removeEventListener("resize", resize);
+            layout.style.removeProperty("--chat-height");
+        };
+    }, [isMobile, mobileShowChat]);
 
     // Keep activeConvRef and messagesRef in sync for callbacks
     useEffect(() => {
@@ -1082,8 +1104,9 @@ function ChatPage() {
 
     return (
         <Box
+            ref={chatViewportRef}
             sx={{
-                height: { xs: "100dvh", md: "100vh" },
+                height: { xs: "var(--chat-height, var(--screen-height))", md: "var(--screen-height)" },
                 display: "flex",
                 flexDirection: "column",
                 bgcolor: BRAND_COLORS.backgroundDark,
@@ -1118,7 +1141,7 @@ function ChatPage() {
             )}
 
             {/* Main Chat Layout Container */}
-            <Box sx={{ flex: 1, display: "flex", overflow: "hidden" }}>
+            <Box sx={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
                 {/* LEFT COLUMN: Conversations Sidebar */}
                 <Box
                     sx={{
@@ -1218,7 +1241,8 @@ function ChatPage() {
                             flex: 1,
                             overflowY: "auto",
                             p: 1.5,
-                            pb: { xs: 9, md: 1.5 },
+                            pb: { xs: "calc(var(--mobile-nav-height) + 12px)", md: 1.5 },
+                            overscrollBehaviorY: "contain",
                             "&::-webkit-scrollbar": { width: 5 },
                             "&::-webkit-scrollbar-thumb": {
                                 bgcolor: "rgba(255, 255, 255, 0.1)",
@@ -1442,7 +1466,7 @@ function ChatPage() {
                             <Box
                                 sx={{
                                     p: 1.6,
-                                    pt: { xs: "calc(var(--safe-top, 0px) + 12px)", sm: 1.6 },
+                                    pt: { xs: "calc(var(--safe-top) + 12px)", md: 1.6 },
                                     px: { xs: 2, md: 3 },
                                     borderBottom: `1px solid ${BRAND_COLORS.surfaceDarkBorder}`,
                                     display: "flex",
@@ -1978,20 +2002,23 @@ function ChatPage() {
                                 }}
                                 sx={{
                                     p: { xs: 1.2, sm: 1.8 },
-                                    pb: { xs: "calc(var(--safe-bottom, 0px) + 8px)", sm: 1.8 },
+                                    pb: { xs: "max(10px, var(--safe-bottom))", md: 1.8 },
                                     borderTop: `1px solid ${BRAND_COLORS.surfaceDarkBorder}`,
                                     bgcolor: BRAND_COLORS.surfaceDark,
                                     display: "flex",
                                     alignItems: "center",
+                                    flexShrink: 0,
                                     gap: { xs: 0.8, sm: 1.2 },
                                 }}
                             >
                                 {/* Plus (+) Attachment Button */}
                                 <IconButton
                                     onClick={() => setShowMediaModal(true)}
+                                    aria-label="Add attachment"
                                     sx={{
-                                        width: 42,
-                                        height: 42,
+                                        width: 44,
+                                        height: 44,
+                                        flexShrink: 0,
                                         borderRadius: "50%",
                                         bgcolor: "rgba(255, 255, 255, 0.06)",
                                         border: "1px solid rgba(255, 255, 255, 0.1)",
@@ -2031,6 +2058,7 @@ function ChatPage() {
                                                 <IconButton
                                                     size="small"
                                                     onClick={() => setShowEmojiPicker((prev) => !prev)}
+                                                    aria-label="Toggle emoji picker"
                                                     sx={{
                                                         color: showEmojiPicker ? BRAND_COLORS.brandBlue : BRAND_COLORS.textSecondary,
                                                          transition: "color 0.2s ease",
@@ -2049,11 +2077,12 @@ function ChatPage() {
                                         }
                                     }}
                                     sx={{
+                                        minWidth: 0,
                                         "& .MuiOutlinedInput-root": {
                                             borderRadius: "9999px",
                                             bgcolor: "#142034",
                                             color: "#F8FAFC",
-                                            fontSize: "0.94rem",
+                                            fontSize: { xs: "1rem", md: "0.94rem" },
                                             boxShadow: "0 2px 10px rgba(0, 0, 0, 0.25)",
                                             "& fieldset": { borderColor: "rgba(255, 255, 255, 0.1)" },
                                             "&:hover fieldset": { borderColor: "rgba(37, 137, 216, 0.4)" },
@@ -2065,10 +2094,12 @@ function ChatPage() {
                                 {/* Circular Pink Send Button */}
                                 <IconButton
                                     type="submit"
+                                    aria-label="Send message"
                                     disabled={!inputText.trim()}
                                     sx={{
                                         width: 44,
                                         height: 44,
+                                        flexShrink: 0,
                                         bgcolor: BRAND_COLORS.brandBlue,
                                         border: "none",
                                         color: "#ffffff",
