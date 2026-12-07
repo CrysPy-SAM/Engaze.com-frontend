@@ -9,6 +9,7 @@ import {
     Avatar,
     Box,
     Button,
+    ButtonBase,
     Card,
     Container,
     Dialog,
@@ -116,13 +117,21 @@ function HomeComponent() {
 
             <Container maxWidth="sm" sx={{ pt: { xs: "calc(var(--safe-top, 0px) + 20px)", sm: 4 }, px: { xs: 2, sm: 3 } }}>
                 {/* 1. TOP USER PROFILE HEADER */}
-                <Box
+                <ButtonBase
                     sx={{
                         display: "flex",
                         alignItems: "center",
+                        justifyContent: "flex-start",
+                        width: "100%",
+                        textAlign: "left",
                         gap: 2,
+                        p: { xs: 1.75, sm: 2.25 },
                         mb: 3,
-                        cursor: "pointer",
+                        borderRadius: "24px",
+                        border: "1px solid rgba(185, 202, 250, 0.16)",
+                        background: "linear-gradient(125deg, #1a2a43, #151c32 75%)",
+                        "&:hover": { borderColor: "rgba(137, 180, 255, 0.55)" },
+                        "&.Mui-focusVisible": { outline: "2px solid #a8caff", outlineOffset: 3 },
                     }}
                     onClick={() => navigate("/profile")}
                 >
@@ -132,8 +141,8 @@ function HomeComponent() {
                         sx={{
                             width: 68,
                             height: 68,
-                            border: "2.5px solid #2589D8",
-                            boxShadow: "0 4px 18px rgba(37, 137, 216, 0.25)",
+                            border: "2px solid #8aaff0",
+                            boxShadow: "0 4px 18px rgba(82, 119, 201, 0.26)",
                         }}
                     >
                         {userData?.name?.charAt(0) || "U"}
@@ -162,7 +171,7 @@ function HomeComponent() {
                             <ArrowForwardIosRoundedIcon sx={{ fontSize: 13 }} />
                         </Stack>
                     </Box>
-                </Box>
+                </ButtonBase>
 
                 {/* 2. ENGAZE PLUS GRADIENT HERO BANNER */}
                 <Paper
