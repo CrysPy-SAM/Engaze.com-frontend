@@ -873,7 +873,13 @@ export default function LandingPage() {
     };
 
     return (
-        <Box sx={{ minHeight: "var(--screen-height)", backgroundColor: "#FFFDF9", color: "#0D0E15", overflowX: "clip" }}>
+        <Box sx={{
+            minHeight: "var(--screen-height)",
+            pt: { xs: "var(--safe-top)", md: 0 },
+            backgroundColor: "#FFFDF9",
+            color: "#0D0E15",
+            overflowX: "clip",
+        }}>
             {/* ============================================================
                 1. FLOATING PILL NAVIGATION BAR
                 Clean, rounded pill with 2.5px dark border & pop shadow.
@@ -1244,7 +1250,7 @@ export default function LandingPage() {
                 component="section"
                 sx={{
                     position: "relative",
-                    background: "radial-gradient(ellipse 85% 75% at 50% 28%, #FFFDFB 0%, #FFF5EE 30%, #FFE9E2 60%, #FFD8C8 100%)",
+                    background: "radial-gradient(ellipse at 88% 10%, #e3edff 0%, transparent 58%), radial-gradient(ellipse at 6% 36%, #ffe2e8 0%, transparent 58%), linear-gradient(160deg, #fffdf8 12%, #fff1e9 74%, #ffdfd7)",
                     color: "#142B45",
                     pt: { xs: 4, sm: 6, md: 8 },
                     pb: { xs: 5, sm: 6, md: 7.5 },
@@ -1524,36 +1530,12 @@ export default function LandingPage() {
 
                 {/* Central Hero Content Column */}
                 <Container maxWidth={false} sx={{ maxWidth: { xs: "100%", sm: 520, md: 620, lg: 700 }, position: "relative", zIndex: 5, textAlign: "center", py: { xs: 2, sm: 3, md: 4 } }}>
-                    {/* Eyebrow Pill */}
-                    <Box
-                        sx={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 0.8,
-                            backgroundColor: "#FFFFFF",
-                            color: "#2589D8",
-                            border: "1.5px solid rgba(37, 137, 216, 0.22)",
-                            boxShadow: "0 4px 12px rgba(37, 137, 216, 0.08)",
-                            px: 2,
-                            py: 0.5,
-                            borderRadius: "9999px",
-                            fontSize: "0.74rem",
-                            fontWeight: 800,
-                            letterSpacing: "0.08em",
-                            textTransform: "uppercase",
-                            mb: 2.2,
-                        }}
-                    >
-                        <AutoAwesomeRoundedIcon sx={{ fontSize: 14, color: "#2589D8" }} />
-                        <span>A Modern Dating Platform</span>
-                    </Box>
-
                     {/* Compact Headline (Well-Proportioned) */}
                     <Typography
                         variant="h1"
                         sx={{
                             fontFamily: "'Plus Jakarta Sans', sans-serif",
-                            fontSize: { xs: "1.95rem", sm: "2.6rem", md: "3.2rem", lg: "3.75rem" },
+                            fontSize: { xs: "clamp(1.75rem, 7.2vw, 2.5rem)", sm: "2.65rem", md: "3.25rem", lg: "3.75rem" },
                             fontWeight: 900,
                             lineHeight: { xs: 1.1, md: 1.05 },
                             letterSpacing: "-0.03em",
@@ -1563,7 +1545,7 @@ export default function LandingPage() {
                         <Box component="span" sx={{ color: "#142B45", display: "block" }}>
                             Real Connections.
                         </Box>
-                        <Box component="span" sx={{ color: "#2589D8", display: "block" }}>
+                        <Box component="span" sx={{ color: "#4053a2", display: "block" }}>
                             Real Conversations.
                         </Box>
                     </Typography>
@@ -1598,9 +1580,6 @@ export default function LandingPage() {
                             className="engaze-btn-primary"
                             variant="contained"
                             sx={{
-                                background: "#2589D8 !important",
-                                backgroundColor: "#2589D8 !important",
-                                color: "#FFFFFF !important",
                                 px: { xs: 3.2, sm: 3.8 },
                                 py: { xs: 1.15, sm: 1.3 },
                                 fontSize: { xs: "0.95rem", sm: "1.0rem" },
@@ -1614,11 +1593,6 @@ export default function LandingPage() {
                                 borderRadius: "9999px",
                                 boxShadow: "0 8px 24px rgba(37, 137, 216, 0.32)",
                                 transition: "all 0.2s ease",
-                                "&:hover": {
-                                    backgroundColor: "#1E73B9 !important",
-                                    transform: "translateY(-2px)",
-                                    boxShadow: "0 10px 28px rgba(37, 137, 216, 0.40)",
-                                },
                             }}
                         >
                             <span>Start Discovering Free</span>
@@ -1787,42 +1761,35 @@ export default function LandingPage() {
                         </Stack>
                     </Stack>
 
-                    {/* Mobile-Only Social Proof Card (Visible on xs only) */}
+                    {/* Decorative portraits reuse the existing hero artwork. */}
                     <Box
+                        aria-hidden="true"
                         sx={{
-                            display: { xs: "inline-flex", sm: "none" },
+                            display: { xs: "flex", sm: "none" },
                             alignItems: "center",
-                            gap: 1.2,
+                            justifyContent: "center",
                             mt: 3,
-                            backgroundColor: "rgba(255, 255, 255, 0.8)",
-                            backdropFilter: "blur(4px)",
-                            border: "1px solid rgba(10, 108, 255, 0.16)",
-                            borderRadius: "9999px",
-                            px: 2,
-                            py: 0.6,
                         }}
                     >
-                        <Box sx={{ display: "flex", alignItems: "center" }}>
-                            {[1, 2, 3, 4].map((n) => (
-                                <Box
-                                    key={n}
-                                    component="img"
-                                    src={process.env.PUBLIC_URL + `/images/hero-${n}.png`}
-                                    alt="Engaze member"
-                                    sx={{
-                                        width: 22,
-                                        height: 22,
-                                        borderRadius: "50%",
-                                        border: "2px solid #FFFFFF",
-                                        ml: n === 1 ? 0 : -0.8,
-                                        objectFit: "cover",
-                                    }}
-                                />
-                            ))}
-                        </Box>
-                        <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: "#0A1A4A" }}>
-                            10,000+ singles connected
-                        </Typography>
+                        {[1, 2, 3].map((n) => (
+                            <Box
+                                key={n}
+                                component="img"
+                                src={process.env.PUBLIC_URL + `/images/hero-${n}.png`}
+                                alt=""
+                                sx={{
+                                    width: n === 2 ? 66 : 56,
+                                    height: n === 2 ? 72 : 62,
+                                    borderRadius: "18px",
+                                    border: "2px solid #FFFFFF",
+                                    ml: n === 1 ? 0 : -0.75,
+                                    objectFit: "cover",
+                                    transform: `rotate(${(n - 2) * 10}deg)`,
+                                    zIndex: n === 2 ? 1 : 0,
+                                    boxShadow: "0 6px 16px rgba(86, 57, 106, 0.18)",
+                                }}
+                            />
+                        ))}
                     </Box>
                 </Container>
 
