@@ -521,6 +521,7 @@ function DiscoveryPage() {
             sx={{
                 minHeight: "var(--screen-height)",
                 backgroundColor: "#0A111C",
+                backgroundImage: "radial-gradient(ellipse at 50% 6%, #1a2948 0%, transparent 52%)",
                 color: "#F8FAFC",
                 display: "flex",
                 flexDirection: "column",
@@ -716,8 +717,8 @@ function DiscoveryPage() {
                                     overflow: "hidden",
                                     position: "relative",
                                     bgcolor: BRAND_COLORS.surfaceDark,
-                                    border: "1px solid rgba(20, 43, 69, 0.08)",
-                                    boxShadow: "0 20px 50px rgba(20, 43, 69, 0.12)",
+                                    border: "1px solid rgba(200, 214, 255, 0.16)",
+                                    boxShadow: "0 18px 36px rgba(0, 0, 0, 0.32)",
                                     touchAction: "pan-y",
                                     cursor: isDragging ? "grabbing" : "grab",
                                     zIndex: 2,
@@ -954,7 +955,7 @@ function DiscoveryPage() {
                                                 noWrap
                                                 sx={{
                                                     fontWeight: 900,
-                                                    fontSize: { xs: "1.75rem", sm: "2rem" },
+                                                    fontSize: { xs: "clamp(1.5rem, 7.5vw, 1.9rem)", sm: "2rem" },
                                                     letterSpacing: "-0.025em",
                                                     textShadow: "0 2px 10px rgba(0,0,0,0.7)",
                                                 }}
@@ -966,14 +967,16 @@ function DiscoveryPage() {
 
                                         {/* Info Sheet Trigger Button */}
                                         <IconButton
+                                            aria-label="View profile details"
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 setDetailsModalOpen(true);
                                             }}
                                             size="small"
                                             sx={{
-                                                width: 32,
-                                                height: 32,
+                                                width: 44,
+                                                height: 44,
+                                                flexShrink: 0,
                                                 borderRadius: "50%",
                                                 bgcolor: "rgba(255, 255, 255, 0.2)",
                                                 backdropFilter: "blur(12px)",
@@ -1092,12 +1095,12 @@ function DiscoveryPage() {
                                         width: { xs: 60, sm: 74 },
                                         height: { xs: 60, sm: 74 },
                                         borderRadius: "50%",
-                                        bgcolor: BRAND_COLORS.brandBlue,
+                                        background: "linear-gradient(145deg, #2378c7, #5544b3)",
                                         border: "none",
                                         color: "#FFFFFF",
                                         boxShadow: "0 8px 28px rgba(37, 137, 216, 0.45)",
                                         "&:hover": {
-                                            bgcolor: BRAND_COLORS.brandBlueHover,
+                                            background: "linear-gradient(145deg, #206cb5, #483aa3)",
                                             boxShadow: "0 14px 38px rgba(37, 137, 216, 0.6)",
                                             transform: "translateY(-3px)",
                                         },
