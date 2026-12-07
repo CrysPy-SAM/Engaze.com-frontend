@@ -600,6 +600,10 @@ export default function Authentication() {
                         maxWidth: 440,
                         width: "100%",
                         bgcolor: "#FFFFFF",
+                        backgroundImage: {
+                            xs: "radial-gradient(ellipse at 100% 0%, rgba(219, 229, 255, 0.7), transparent 43%), radial-gradient(ellipse at 0% 0%, rgba(255, 225, 234, 0.65), transparent 35%)",
+                            sm: "none",
+                        },
                         px: { xs: 2.5, sm: 4.5 },
                         py: { xs: 2.5, sm: 4.5 },
                         pt: { xs: "calc(var(--safe-top, 0px) + 16px)", sm: 4.5 },
@@ -681,6 +685,7 @@ export default function Authentication() {
                     >
                         <Button
                             fullWidth
+                            aria-pressed={formState === 0}
                             onClick={() => {
                                 setFormState(0);
                                 setError("");
@@ -704,6 +709,7 @@ export default function Authentication() {
                         </Button>
                         <Button
                             fullWidth
+                            aria-pressed={formState === 1}
                             onClick={() => {
                                 setFormState(1);
                                 setError("");
@@ -714,12 +720,12 @@ export default function Authentication() {
                                 fontWeight: 800,
                                 fontSize: "0.88rem",
                                 textTransform: "none",
-                                background: formState === 1 ? "#2589D8" : "transparent",
+                                background: formState === 1 ? "#142B45" : "transparent",
                                 color: formState === 1 ? "#FFFFFF" : "#64748B",
-                                boxShadow: formState === 1 ? "0 4px 14px rgba(37, 137, 216, 0.25)" : "none",
+                                boxShadow: formState === 1 ? "0 4px 14px rgba(20, 43, 69, 0.18)" : "none",
                                 transition: "all 0.2s ease",
                                 "&:hover": {
-                                    background: formState === 1 ? "#1D6FB0" : "rgba(20, 43, 69, 0.05)",
+                                    background: formState === 1 ? "#0C1B2C" : "rgba(20, 43, 69, 0.05)",
                                 },
                             }}
                         >
@@ -908,7 +914,7 @@ export default function Authentication() {
                                 mt: 2.5,
                                 mb: 2,
                                 py: 1.35,
-                                background: "linear-gradient(135deg, #2589D8 0%, #1D6FB0 100%)",
+                                background: "linear-gradient(120deg, #155d9d, #3658b7 65%, #5247a7)",
                                 color: "#FFFFFF",
                                 borderRadius: "9999px",
                                 fontWeight: 800,
@@ -921,7 +927,7 @@ export default function Authentication() {
                                 boxShadow: "0 6px 20px rgba(37, 137, 216, 0.28)",
                                 transition: "all 0.2s ease",
                                 "&:hover": {
-                                    background: "linear-gradient(135deg, #1D6FB0 0%, #16568A 100%)",
+                                    background: "linear-gradient(120deg, #124d83, #304da3 65%, #473b95)",
                                     transform: "translateY(-1px)",
                                     boxShadow: "0 8px 24px rgba(37, 137, 216, 0.35)",
                                 },
