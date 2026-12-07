@@ -815,10 +815,10 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                         bottom: 0,
                         left: 0,
                         right: 0,
-                        backgroundColor: "rgba(15, 23, 37, 0.94)",
+                        backgroundColor: "rgba(15, 23, 40, 0.95)",
                         backdropFilter: "blur(24px)",
                         WebkitBackdropFilter: "blur(24px)",
-                        borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+                        borderTop: "1px solid rgba(184, 200, 249, 0.15)",
                         display: "grid",
                         gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))`,
                         gridAutoRows: "var(--mobile-tab-height)",
@@ -854,6 +854,10 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                     "&:active": {
                                         transform: "scale(0.92)",
                                     },
+                                    "&.Mui-focusVisible": {
+                                        outline: "2px solid #a8caff",
+                                        outlineOffset: -3,
+                                    },
                                 }}
                             >
                                 <Box sx={{
@@ -861,7 +865,7 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                     width: 44,
                                     height: 27,
                                     borderRadius: "999px",
-                                    bgcolor: active ? "rgba(68, 162, 242, 0.16)" : "transparent",
+                                    background: active ? "linear-gradient(125deg, #24476e, #323660)" : "transparent",
                                     display: "grid",
                                     placeItems: "center",
                                 }}>
