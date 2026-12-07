@@ -478,20 +478,16 @@ body {
 }
 
 .engaze-btn-primary {
-  background: #2589D8 !important;
-  background-color: #2589D8 !important;
-  background-image: none !important;
+  background: linear-gradient(120deg, #155d9d, #3658b7 65%, #5247a7) !important;
   color: #FFFFFF !important;
   border-radius: 9999px !important;
   font-weight: 800 !important;
-  box-shadow: 0 6px 20px rgba(37, 137, 216, 0.28) !important;
+  box-shadow: 0 7px 20px rgba(48, 75, 160, 0.24) !important;
   transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
 }
 
 .engaze-btn-primary:hover {
-  background: #1E73B9 !important;
-  background-color: #1E73B9 !important;
-  background-image: none !important;
+  background: linear-gradient(120deg, #124d83, #304da3 65%, #473b95) !important;
   transform: translateY(-2px) !important;
   box-shadow: 0 10px 28px rgba(37, 137, 216, 0.38) !important;
 }
