@@ -757,10 +757,23 @@ function ProfilePage() {
                         sx={{
                             bgcolor: "#121C2D",
                             p: 0.6,
+                            width: { xs: "100%", sm: "auto" },
                             borderRadius: "9999px",
                             border: "1px solid rgba(255, 255, 255, 0.08)",
                             boxShadow: "0 4px 16px rgba(0, 0, 0, 0.3)",
                             "& .MuiTabs-indicator": { display: "none" },
+                            "@media (max-width: 599.95px)": {
+                                "& .MuiTab-root": {
+                                    flex: "1 1 0",
+                                    minWidth: 0,
+                                    minHeight: 58,
+                                    px: 0.5,
+                                    fontSize: "0.75rem",
+                                    flexDirection: "column",
+                                    gap: 0.4,
+                                },
+                                "& .MuiTab-iconWrapper": { m: 0 },
+                            },
                         }}
                     >
                         <Tab
