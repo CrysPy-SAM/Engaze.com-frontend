@@ -1021,10 +1021,13 @@ function DiscoveryPage() {
                         {/* TACTILE 4-BUTTON TINDER ACTION DOCK (Yellow Reset, Red Nope, Pink Heart, Blue Super Like) */}
                         <Stack
                             direction="row"
-                            spacing={{ xs: 1.5, sm: 3 }}
+                            spacing={{ xs: 1, sm: 3 }}
                             alignItems="center"
                             justifyContent="center"
-                            sx={{ mt: { xs: 2, sm: 3 } }}
+                            sx={{
+                                mt: { xs: 1.5, sm: 3 },
+                                "& .MuiIconButton-root": { flexShrink: 0 },
+                            }}
                         >
                             {/* 1. Yellow Reset Passed Profiles Button (↺) */}
                             <Tooltip title="Reset Passed Profiles">
