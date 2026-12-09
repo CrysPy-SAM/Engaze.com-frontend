@@ -22,6 +22,8 @@ import {
     Stack,
     TextField,
     Typography,
+    useMediaQuery,
+    useTheme,
 } from "@mui/material";
 
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
@@ -39,6 +41,8 @@ const MAX_RECENT_SEARCHES = 8;
 
 function SearchPage() {
     const navigate = useNavigate();
+    const theme = useTheme();
+    const isMobile = useMediaQuery(theme.breakpoints.down("md"));
 
     const {
         userData,
@@ -466,10 +470,10 @@ function SearchPage() {
                 <Box sx={{ mb: 3 }}>
                     <TextField
                         fullWidth
-                        autoFocus
+                        autoFocus={!isMobile}
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Search by name, @username, or interests..."
+                        placeholder={isMobile ? "Name, @username or interests" : "Search by name, @username, or interests..."}
                         inputProps={{
                             "aria-label": "Search people",
                             maxLength: 50,
@@ -505,6 +509,7 @@ function SearchPage() {
                                 color: BRAND_COLORS.deepNavy,
                                 px: 2,
                                 py: 0.5,
+                                minHeight: { xs: 52, md: 0 },
                                 fontSize: "0.95rem",
                                 transition: "all 0.2s ease",
                                 "&:hover": {
