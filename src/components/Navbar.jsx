@@ -265,7 +265,8 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                             sx={{
                                 display: "flex",
                                 justifyContent: "space-between",
-                                minHeight: { xs: 56, md: 66 },
+                                minHeight: { xs: 60, md: 66 },
+                                gap: 1,
                             }}
                         >
                             {/* Official Engaze Brand Logo */}
@@ -350,11 +351,13 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                         )}
 
                         {/* Right Section: User Profile & Quick Menu */}
-                        <Stack direction="row" spacing={1} alignItems="center">
+                        <Stack direction="row" spacing={{ xs: 0.75, md: 1 }} alignItems="center">
                             {/* In-App Notifications Bell */}
                             <Tooltip title="Notifications">
                                 <IconButton
                                     onClick={handleNotificationMenuOpen}
+                                    aria-label="Notifications"
+                                    aria-expanded={isNotifOpen}
                                     sx={{
                                         width: { xs: 44, md: 38 },
                                         height: { xs: 44, md: 38 },
@@ -393,6 +396,11 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                 rightActions
                             ) : (
                                 <Box
+                                    component="button"
+                                    type="button"
+                                    aria-label="Account menu"
+                                    aria-haspopup="menu"
+                                    aria-expanded={isMenuOpen}
                                     onClick={handleProfileMenuOpen}
                                 sx={{
                                     display: "flex",
@@ -400,6 +408,9 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                     gap: 1.2,
                                     cursor: "pointer",
                                     p: 0.5,
+                                    minWidth: { xs: 44, md: "auto" },
+                                    minHeight: { xs: 44, md: "auto" },
+                                    justifyContent: "center",
                                     pr: { xs: 0.5, sm: 1.6 },
                                     borderRadius: "9999px",
                                     border: `1px solid ${
@@ -815,10 +826,10 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                         bottom: 0,
                         left: 0,
                         right: 0,
-                        backgroundColor: "rgba(15, 23, 40, 0.95)",
+                        backgroundColor: "rgba(12, 20, 34, 0.98)",
                         backdropFilter: "blur(24px)",
                         WebkitBackdropFilter: "blur(24px)",
-                        borderTop: "1px solid rgba(184, 200, 249, 0.15)",
+                        borderTop: "1px solid rgba(184, 200, 249, 0.14)",
                         display: "grid",
                         gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))`,
                         gridAutoRows: "var(--mobile-tab-height)",
@@ -826,7 +837,7 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                         pb: "var(--mobile-tab-bottom)",
                         pl: "max(8px, var(--safe-left))",
                         pr: "max(8px, var(--safe-right))",
-                        boxShadow: "0 -4px 20px rgba(0, 0, 0, 0.18)",
+                        boxShadow: "0 -8px 24px rgba(0, 0, 0, 0.22)",
                     }}
                 >
                     {navItems.map((item) => {
@@ -842,17 +853,17 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                     flexDirection: "column",
                                     alignItems: "center",
                                     justifyContent: "center",
-                                    gap: 0.25,
+                                    gap: 0.5,
                                     p: 0,
                                     minWidth: 0,
                                     borderRadius: "16px",
-                                    color: active ? "#8ACBFF" : "#A4B1C4",
-                                    transition: "all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)",
+                                    color: active ? "#D4EBFF" : "#A4B1C4",
+                                    transition: "background-color 0.18s ease, color 0.18s ease",
                                     "&:hover": {
-                                        color: active ? "#8ACBFF" : BRAND_COLORS.deepNavy,
+                                        color: "#D4EBFF",
                                     },
                                     "&:active": {
-                                        transform: "scale(0.92)",
+                                        backgroundColor: "rgba(138, 203, 255, 0.10)",
                                     },
                                     "&.Mui-focusVisible": {
                                         outline: "2px solid #a8caff",
@@ -862,10 +873,10 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                             >
                                 <Box sx={{
                                     position: "relative",
-                                    width: 44,
-                                    height: 27,
+                                    width: 38,
+                                    height: 28,
                                     borderRadius: "999px",
-                                    background: active ? "linear-gradient(125deg, #24476e, #323660)" : "transparent",
+                                    backgroundColor: active ? "rgba(76, 157, 246, 0.25)" : "transparent",
                                     display: "grid",
                                     placeItems: "center",
                                 }}>
@@ -881,7 +892,7 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                             sx={{
                                                 position: "absolute",
                                                 top: -3,
-                                                left: "65%",
+                                                right: -5,
                                                 minWidth: 16,
                                                 height: 16,
                                                 borderRadius: "9999px",
@@ -900,6 +911,7 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                                     "50%": { transform: "scale(1.15)", boxShadow: "0 0 0 6px rgba(253, 58, 115, 0)" },
                                                     "100%": { transform: "scale(1)", boxShadow: "0 0 0 0 rgba(253, 58, 115, 0)" },
                                                 },
+                                                "@media (prefers-reduced-motion: reduce)": { animation: "none" },
                                             }}
                                         >
                                             {item.callIcon}
@@ -918,19 +930,6 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                 >
                                     {item.label}
                                 </Typography>
-                                {/* Micro Active Indicator Dot */}
-                                {active && (
-                                    <Box
-                                        sx={{
-                                            width: 4,
-                                            height: 4,
-                                            borderRadius: "50%",
-                                            background: BRAND_COLORS.brandBlue,
-                                            boxShadow: "0 0 6px rgba(37, 137, 216, 0.6)",
-                                            mt: 0.2,
-                                        }}
-                                    />
-                                )}
                             </IconButton>
                         );
                     })}
