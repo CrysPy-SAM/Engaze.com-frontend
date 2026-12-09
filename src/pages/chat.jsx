@@ -1158,13 +1158,13 @@ function ChatPage() {
                     }}
                 >
                     {/* Header & Search */}
-                    <Box sx={{ p: 2.5, pb: 2, borderBottom: `1px solid ${BRAND_COLORS.surfaceDarkBorder}` }}>
-                        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+                    <Box sx={{ p: { xs: 2, md: 2.5 }, pb: 2, borderBottom: `1px solid ${BRAND_COLORS.surfaceDarkBorder}` }}>
+                        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, gap: 1 }}>
                             <Box>
                                 <Typography variant="h6" sx={{ fontWeight: 800, color: BRAND_COLORS.deepNavy, letterSpacing: "-0.01em" }}>
                                     Messages
                                 </Typography>
-                                <Typography variant="caption" sx={{ color: BRAND_COLORS.textSecondary }}>
+                                <Typography variant="caption" sx={{ color: BRAND_COLORS.textSecondary, display: { xs: "none", md: "block" } }}>
                                     Private chats with your matches
                                 </Typography>
                             </Box>
@@ -1184,6 +1184,7 @@ function ChatPage() {
                                         px: 1.2,
                                         py: 0.3,
                                         minWidth: "auto",
+                                        minHeight: { xs: 44, md: "auto" },
                                         "&:hover": {
                                             bgcolor: unseenMissedCallCount > 0 ? "rgba(253, 58, 115, 0.25)" : "rgba(255, 255, 255, 0.12)",
                                             color: "#FFF",
@@ -1194,6 +1195,7 @@ function ChatPage() {
                                 </Button>
                                 <Box
                                     sx={{
+                                        display: { xs: "none", md: "block" },
                                         px: 1.2,
                                         py: 0.4,
                                         borderRadius: "12px",
@@ -1213,6 +1215,7 @@ function ChatPage() {
                             fullWidth
                             size="small"
                             placeholder="Search conversation..."
+                            inputProps={{ "aria-label": "Search conversations" }}
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                             InputProps={{
@@ -1228,6 +1231,7 @@ function ChatPage() {
                                     bgcolor: "#142034",
                                     color: "#F8FAFC",
                                     fontSize: "0.88rem",
+                                    minHeight: { xs: 46, md: 0 },
                                     "& fieldset": { borderColor: "rgba(255, 255, 255, 0.08)" },
                                     "&:hover fieldset": { borderColor: "rgba(37, 137, 216, 0.4)" },
                                 },
@@ -2051,7 +2055,7 @@ function ChatPage() {
                                             });
                                         }
                                     }}
-                                    inputProps={{ maxLength: 2000 }}
+                                    inputProps={{ maxLength: 2000, "aria-label": "Message" }}
                                     InputProps={{
                                         endAdornment: (
                                             <InputAdornment position="end">
