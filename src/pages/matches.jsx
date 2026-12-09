@@ -461,9 +461,11 @@ function MatchesPage() {
             {/* Search Toggle Button */}
             <IconButton
                 onClick={() => setSearchOpen((prev) => !prev)}
+                aria-label="Search matches"
+                aria-expanded={searchOpen}
                 sx={{
-                    width: 38,
-                    height: 38,
+                    width: 44,
+                    height: 44,
                     borderRadius: "50%",
                     bgcolor: searchOpen ? "rgba(253, 58, 115, 0.15)" : "rgba(255, 255, 255, 0.05)",
                     color: searchOpen ? BRAND_COLORS.coralPink : "#FFFFFF",
@@ -479,9 +481,11 @@ function MatchesPage() {
             {/* More Options Button */}
             <IconButton
                 onClick={(e) => setMenuAnchorEl(e.currentTarget)}
+                aria-label="Match options"
+                aria-haspopup="menu"
                 sx={{
-                    width: 38,
-                    height: 38,
+                    width: 44,
+                    height: 44,
                     borderRadius: "50%",
                     bgcolor: "rgba(255, 255, 255, 0.05)",
                     color: "#FFFFFF",
@@ -555,7 +559,7 @@ function MatchesPage() {
                 <Box
                     sx={{
                         display: "grid",
-                        gridTemplateColumns: "repeat(3, 1fr)",
+                        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
                         bgcolor: "#0E1726",
                         borderRadius: "9999px",
                         p: { xs: 0.5, sm: 0.8 },
@@ -565,12 +569,17 @@ function MatchesPage() {
                         mx: "auto",
                         mb: { xs: 2.5, md: 3.5 },
                         gap: { xs: 0.5, sm: 1 },
+                        "& .MuiButton-root": { minHeight: { xs: 44, sm: "auto" } },
+                        "@media (max-width: 379px)": {
+                            "& .MuiButton-startIcon": { display: "none" },
+                        },
                     }}
                 >
                     <Box sx={{ position: "relative", width: "100%" }}>
                         <Button
                             fullWidth
                             aria-label={`Matches (${matches.length})`}
+                            aria-pressed={activeTab === "matches"}
                             onClick={() => handleTabChange("matches")}
                             startIcon={<FavoriteRoundedIcon sx={{ fontSize: { xs: 15, sm: 18 } }} />}
                             sx={{
@@ -606,6 +615,7 @@ function MatchesPage() {
                         <Button
                             fullWidth
                             aria-label={`Requests (${incomingRequests.length})`}
+                            aria-pressed={activeTab === "requests"}
                             onClick={() => handleTabChange("requests")}
                             startIcon={<NotificationsRoundedIcon sx={{ fontSize: { xs: 15, sm: 18 } }} />}
                             sx={{
@@ -666,6 +676,7 @@ function MatchesPage() {
                         <Button
                             fullWidth
                             aria-label={`Likes You (${likesYouProfiles.length})`}
+                            aria-pressed={activeTab === "likes"}
                             onClick={() => handleTabChange("likes")}
                             startIcon={<WhatshotRoundedIcon sx={{ fontSize: { xs: 15, sm: 18 } }} />}
                             sx={{
@@ -731,8 +742,8 @@ function MatchesPage() {
                         sx={{
                             display: "grid",
                             gridTemplateColumns: {
-                                xs: "1fr",
-                                sm: (incomingRequests.length > 0 && likesYouProfiles.length > 0) ? "repeat(2, 1fr)" : "1fr",
+                                xs: "minmax(0, 1fr)",
+                                sm: (incomingRequests.length > 0 && likesYouProfiles.length > 0) ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)",
                             },
                             gap: 1.8,
                             mb: 3,
@@ -796,7 +807,6 @@ function MatchesPage() {
                                     <Box sx={{ minWidth: 0 }}>
                                         <Typography
                                             variant="subtitle2"
-                                            noWrap
                                             sx={{ fontWeight: 800, color: "#FFFFFF", fontSize: { xs: "0.88rem", sm: "0.95rem" } }}
                                         >
                                             {incomingRequests.length} Match Request{incomingRequests.length > 1 ? "s" : ""}
@@ -821,6 +831,7 @@ function MatchesPage() {
                                         textTransform: "none",
                                         px: { xs: 1.4, sm: 2 },
                                         py: 0.6,
+                                        minHeight: { xs: 44, sm: "auto" },
                                         whiteSpace: "nowrap",
                                         flexShrink: 0,
                                         "&:hover": { bgcolor: BRAND_COLORS.brandBlueHover },
@@ -889,7 +900,6 @@ function MatchesPage() {
                                     <Box sx={{ minWidth: 0 }}>
                                         <Typography
                                             variant="subtitle2"
-                                            noWrap
                                             sx={{ fontWeight: 800, color: "#FFFFFF", fontSize: { xs: "0.88rem", sm: "0.95rem" } }}
                                         >
                                             {likesYouProfiles.length} Interested In You
@@ -914,6 +924,7 @@ function MatchesPage() {
                                         textTransform: "none",
                                         px: { xs: 1.4, sm: 2 },
                                         py: 0.6,
+                                        minHeight: { xs: 44, sm: "auto" },
                                         whiteSpace: "nowrap",
                                         flexShrink: 0,
                                         "&:hover": { bgcolor: "#E61A68" },
