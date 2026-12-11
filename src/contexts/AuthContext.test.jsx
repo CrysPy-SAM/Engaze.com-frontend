@@ -52,19 +52,19 @@ it("ignores a previous account's bootstrap response and unauthorized error", asy
     expect(mockClient.get).toHaveBeenCalledTimes(1);
 });
 
-it("clears private badges on logout and passes the old bearer to device unregister", async () => {
+it("clears private badges and sends the old bearer and push token for logout", async () => {
     localStorage.setItem("token", "logout-session");
     mockClient.get.mockImplementation((route) => Promise.resolve({
         data: route === "/users/profile/me" ? { profile: { name: "Fixture" } } : { unreadCount: 3, count: 2 },
     }));
-    mockClient.delete.mockResolvedValue({});
+    mockClient.post.mockResolvedValue({});
     window.EngazeNativeNotifications = { getFcmToken: () => "device-fixture" };
     render(<MemoryRouter><AuthProvider><Probe /></AuthProvider></MemoryRouter>);
     await waitFor(() => expect(current.unreadChatCount).toBe(3));
     act(() => current.handleLogout());
-    expect(mockClient.delete).toHaveBeenCalledWith("/users/device-token", {
+    expect(mockClient.post).toHaveBeenCalledWith("/users/logout", { deviceToken: "device-fixture" }, {
         headers: { Authorization: "Bearer logout-session" },
-        data: { token: "device-fixture" },
+        timeout: 5000,
     });
     expect(localStorage.getItem("token")).toBeNull();
     expect(current.userData).toBeNull();
