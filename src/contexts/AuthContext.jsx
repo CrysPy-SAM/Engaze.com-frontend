@@ -362,16 +362,15 @@ export const AuthProvider = ({ children }) => {
     // 3. LOGOUT
     const handleLogout = useCallback(() => {
         const sessionToken = localStorage.getItem("token");
-        if (sessionToken && window.EngazeNativeNotifications?.getFcmToken) {
+        if (sessionToken) {
+            let deviceToken;
             try {
-                const deviceToken = window.EngazeNativeNotifications.getFcmToken();
-                if (deviceToken) {
-                    api.delete("/users/device-token", {
-                        headers: { Authorization: `Bearer ${sessionToken}` },
-                        data: { token: deviceToken },
-                    }).catch(() => {});
-                }
+                deviceToken = window.EngazeNativeNotifications?.getFcmToken?.();
             } catch (ignored) {}
+            api.post("/users/logout", { deviceToken }, {
+                headers: { Authorization: `Bearer ${sessionToken}` },
+                timeout: 5000,
+            }).catch(() => {});
         }
         clearSession();
         router("/auth");
