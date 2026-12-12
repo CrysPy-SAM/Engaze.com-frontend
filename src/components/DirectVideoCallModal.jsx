@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
     Avatar,
     Box,
+    Button,
     CircularProgress,
     Dialog,
     IconButton,
@@ -38,6 +39,8 @@ export default function DirectVideoCallModal() {
         callDuration,
         statusMessage,
         callError,
+        miniDateClock,
+        continueMiniDate,
         acceptDirectCall,
         declineDirectCall,
         endDirectCall,
@@ -47,6 +50,24 @@ export default function DirectVideoCallModal() {
 
     const localVideoRef = useRef(null);
     const remoteVideoRef = useRef(null);
+    const [clockNow, setClockNow] = useState(Date.now);
+    const [votePending, setVotePending] = useState(false);
+    const [voteError, setVoteError] = useState("");
+    const callId = callSession?.callId;
+    const displayedCall = useRef(callId);
+    displayedCall.current = callId;
+    const votingDeadline = miniDateClock?.extended ? null : miniDateClock?.endsAt;
+    useEffect(() => {
+        if (!votingDeadline) return undefined;
+        setClockNow(Date.now());
+        const ticks = setInterval(() => setClockNow(Date.now()), 500);
+        return () => clearInterval(ticks);
+    }, [votingDeadline]);
+    useEffect(() => {
+        setVotePending(false);
+        setVoteError("");
+    }, [callId]);
+    const secondsLeft = votingDeadline ? Math.max(0, Math.ceil((votingDeadline - clockNow) / 1000)) : 0;
 
     // Attach local stream to video element
     useEffect(() => {
@@ -71,6 +92,7 @@ export default function DirectVideoCallModal() {
     const partner = callSession?.partner;
     const partnerName = partner?.name || partner?.username || "Match";
     const partnerPhoto = partner?.photos?.[0] || "";
+    const audioOnly = callSession?.callType === "audio";
 
     // -------------------------------------------------------------
     // 1. INCOMING CALL SCREEN (Callee View)
@@ -123,7 +145,7 @@ export default function DirectVideoCallModal() {
                     </Box>
 
                     <Typography variant="overline" sx={{ color: BRAND_COLORS.coralPink, letterSpacing: 2, fontWeight: 800 }}>
-                        Incoming Video Call
+                        {callSession?.miniDateId ? "Your 5-minute date" : `Incoming ${audioOnly ? "Audio" : "Video"} Call`}
                     </Typography>
 
                     <Typography variant="h5" sx={{ fontWeight: 800, color: "#FFFFFF", mt: 0.5, mb: 0.5 }}>
@@ -132,7 +154,7 @@ export default function DirectVideoCallModal() {
                     </Typography>
 
                     <Typography variant="body2" sx={{ color: BRAND_COLORS.textSecondary, mb: 4 }}>
-                        Established Connection &bull; 1-on-1 Direct Video
+                        {audioOnly ? "1-on-1 audio call" : "Established Connection • 1-on-1 Direct Video"}
                     </Typography>
 
                     {/* Action Buttons: Accept & Decline */}
@@ -220,7 +242,7 @@ export default function DirectVideoCallModal() {
                     </Box>
 
                     <Typography variant="overline" sx={{ color: BRAND_COLORS.violet, letterSpacing: 2, fontWeight: 800 }}>
-                        Direct Video Call
+                        {callSession?.miniDateId ? "Your 5-minute date" : audioOnly ? "Direct Audio Call" : "Direct Video Call"}
                     </Typography>
 
                     <Typography variant="h5" sx={{ fontWeight: 800, color: "#FFFFFF", mt: 0.5 }}>
@@ -232,7 +254,7 @@ export default function DirectVideoCallModal() {
                     </Typography>
 
                     {/* Local Camera Preview PIP */}
-                    {localStream && (
+                    {localStream && !audioOnly && (
                         <Box
                             sx={{
                                 width: 140,
@@ -440,7 +462,9 @@ export default function DirectVideoCallModal() {
                     >
                         <SparklesIcon sx={{ fontSize: 16, color: BRAND_COLORS.coralPink }} />
                         <Typography variant="caption" sx={{ color: "#FFFFFF", fontWeight: 700 }}>
-                            Direct 1-on-1 Call
+                            {miniDateClock?.extended ? "Date extended" : callSession?.miniDateId
+                                ? (votingDeadline ? formatDuration(secondsLeft) + " left" : "5-minute date")
+                                : "Direct 1-on-1 Call"}
                         </Typography>
                     </Box>
                 </Box>
@@ -470,7 +494,7 @@ export default function DirectVideoCallModal() {
                     />
 
                     {/* Fallback if remote video track hasn't rendered yet */}
-                    {!remoteStream && (
+                    {(!remoteStream || audioOnly) && (
                         <Box sx={{ position: "absolute", textAlign: "center" }}>
                             <Avatar
                                 src={partnerPhoto}
@@ -478,13 +502,13 @@ export default function DirectVideoCallModal() {
                                 sx={{ width: 96, height: 96, mx: "auto", mb: 2, border: `3px solid ${BRAND_COLORS.violet}` }}
                             />
                             <Typography variant="h6" sx={{ color: "#FFFFFF", fontWeight: 700 }}>
-                                Waiting for {partnerName}'s video...
+                                {audioOnly ? partnerName : `Waiting for ${partnerName}'s video...`}
                             </Typography>
                         </Box>
                     )}
 
                     {/* Picture-in-Picture Local Video Feed */}
-                    <Box
+                    {!audioOnly && <Box
                         sx={{
                             position: "absolute",
                             bottom: { xs: 96, sm: 104 },
@@ -525,22 +549,44 @@ export default function DirectVideoCallModal() {
                                 <VideocamOffIcon sx={{ color: "#EF4444", fontSize: 28 }} />
                             </Box>
                         )}
-                    </Box>
+                    </Box>}
                 </Box>
 
                 {/* Bottom In-Call Controls Toolbar */}
                 <Box
                     sx={{
                         position: "absolute",
-                        bottom: 24,
+                        bottom: "max(24px, env(safe-area-inset-bottom))",
                         left: 0,
                         right: 0,
                         display: "flex",
                         justifyContent: "center",
                         alignItems: "center",
+                        flexDirection: "column",
+                        gap: 1,
                         zIndex: 20,
                     }}
                 >
+                    {votingDeadline && (
+                        <Stack alignItems="center" spacing={0.5} sx={{ px: 1.5, py: 0.75, borderRadius: 2, bgcolor: "rgba(15, 23, 42, 0.92)" }}>
+                            {miniDateClock.voted ? (
+                                <Typography variant="caption" color="white">Choice saved. The date extends only if you both choose to stay.</Typography>
+                            ) : (
+                                <Button size="small" variant="contained" disabled={votePending || !secondsLeft} onClick={async () => {
+                                    setVotePending(true);
+                                    setVoteError("");
+                                    try {
+                                        await continueMiniDate();
+                                    } catch (error) {
+                                        if (displayedCall.current === callId) setVoteError(error.message);
+                                    } finally {
+                                        if (displayedCall.current === callId) setVotePending(false);
+                                    }
+                                }}>Keep talking</Button>
+                            )}
+                            {voteError && <Typography variant="caption" color="error.light">{voteError}</Typography>}
+                        </Stack>
+                    )}
                     <Stack
                         direction="row"
                         spacing={2}
@@ -573,7 +619,7 @@ export default function DirectVideoCallModal() {
                         </Tooltip>
 
                         {/* Video Toggle Button */}
-                        <Tooltip title={videoEnabled ? "Turn Off Camera" : "Turn On Camera"}>
+                        {!audioOnly && <Tooltip title={videoEnabled ? "Turn Off Camera" : "Turn On Camera"}>
                             <IconButton
                                 onClick={toggleVideo}
                                 sx={{
@@ -588,7 +634,7 @@ export default function DirectVideoCallModal() {
                             >
                                 {videoEnabled ? <VideocamIcon /> : <VideocamOffIcon />}
                             </IconButton>
-                        </Tooltip>
+                        </Tooltip>}
 
                         {/* End Call Button */}
                         <Tooltip title="End Call">
