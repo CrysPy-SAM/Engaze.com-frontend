@@ -168,6 +168,7 @@ export const DirectCallProvider = ({ children }) => {
     const [callDuration, setCallDuration] = useState(0);
     const [statusMessage, setStatusMessage] = useState("");
     const [callError, setCallError] = useState(null);
+    const [miniDateClock, setMiniDateClock] = useState(null);
 
     // Request Android 13+ Notification Permission on app launch
     useEffect(() => {
@@ -270,6 +271,7 @@ export const DirectCallProvider = ({ children }) => {
 
         setCallState("idle");
         setCallSession(null);
+        setMiniDateClock(null);
         setCallDuration(0);
         setStatusMessage("");
         setCallError(null);
@@ -312,14 +314,14 @@ export const DirectCallProvider = ({ children }) => {
     // -------------------------------------------------------------
     // Acquire local camera/microphone stream
     // -------------------------------------------------------------
-    const acquireLocalMedia = useCallback(async (generation) => {
+    const acquireLocalMedia = useCallback(async (generation, callType) => {
         try {
             if (localStreamRef.current && localStreamRef.current.active) {
                 return localStreamRef.current;
             }
 
             const stream = await navigator.mediaDevices.getUserMedia({
-                video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+                video: callType !== "audio" && { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
                 audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
             });
 
@@ -330,7 +332,7 @@ export const DirectCallProvider = ({ children }) => {
             localStreamRef.current = stream;
             setLocalStream(stream);
             setAudioEnabled(true);
-            setVideoEnabled(true);
+            setVideoEnabled(callType !== "audio");
             return stream;
         } catch (err) {
             console.error("[DirectCall] Camera/Microphone access error:", err);
@@ -377,6 +379,9 @@ export const DirectCallProvider = ({ children }) => {
             refreshIce: () => loadIce(true),
             onState: (state) => {
                 if (!current()) return;
+                if (state === "connected" && session.miniDateId) {
+                    socketRef.current?.emit("mini-date:media-ready", { callId: session.callId });
+                }
                 setCallState(state === "connected" ? "connected" : "connecting");
                 setStatusMessage(state === "connected" ? "Connected" : "Reconnecting?");
             },
@@ -395,7 +400,25 @@ export const DirectCallProvider = ({ children }) => {
     // -------------------------------------------------------------
     // 1. INITIATE DIRECT CALL (Caller Action)
     // -------------------------------------------------------------
-    const initiateDirectCall = useCallback(async (targetUser, conversationId = null, callType = "video") => {
+    const joinMiniDate = useCallback((inviteId) => {
+        if (commandPending.current || callSessionRef.current) throw new Error("End your current call before joining.");
+        return sendCallCommand(socketRef.current, "mini-date:join", { inviteId });
+    }, []);
+
+    const leaveMiniDate = useCallback((inviteId) => {
+        socketRef.current?.emit("mini-date:leave", { inviteId });
+    }, []);
+
+    const continueMiniDate = useCallback(async () => {
+        const session = callSessionRef.current;
+        if (!session?.miniDateId) return;
+        await sendCallCommand(socketRef.current, "mini-date:continue", { callId: session.callId });
+        if (callSessionRef.current?.callId === session.callId) {
+            setMiniDateClock((clock) => clock && { ...clock, voted: true });
+        }
+    }, []);
+
+    const initiateDirectCall = useCallback(async (targetUser, conversationId = null, callType = "video", miniDateId) => {
         const targetId = targetUser?._id || targetUser?.id;
         if (!targetId || commandPending.current || callSessionRef.current) return;
 
@@ -405,7 +428,7 @@ export const DirectCallProvider = ({ children }) => {
         const socket = socketRef.current;
         try {
             if (!socket?.connected) throw new Error("Call connection unavailable. Please try again.");
-            await acquireLocalMedia(generation);
+            await acquireLocalMedia(generation, callType);
             if (generation !== callGeneration.current) return;
             setCallError(null);
             setStatusMessage(`Calling ${targetUser.name || "user"}...`);
@@ -414,13 +437,15 @@ export const DirectCallProvider = ({ children }) => {
 
             const response = await sendCallCommand(socket, "call:initiate", {
                 targetUserId: String(targetId), conversationId, callType,
+                ...(miniDateId ? { miniDateId } : {}),
             });
             if (generation !== callGeneration.current) return;
-            const session = { callId: response.callId, role: "caller", partner: targetUser, conversationId, callType };
+            const session = { callId: response.callId, role: "caller", partner: targetUser, conversationId, callType, miniDateId };
             callSessionRef.current = session;
             setCallSession(session);
         } catch (err) {
             if (generation !== callGeneration.current) return;
+            if (miniDateId) leaveMiniDate(miniDateId);
             failCall(err.message);
             if (err.code === "USER_BUSY" || err.code === "CALL_UNAUTHORIZED" || err.code === "BLOCKED_USER") {
                 setStatusMessage(err.message);
@@ -430,7 +455,7 @@ export const DirectCallProvider = ({ children }) => {
         } finally {
             if (generation === callGeneration.current) commandPending.current = false;
         }
-    }, [acquireLocalMedia, failCall, resetCallState, scheduleAutoClose]);
+    }, [acquireLocalMedia, failCall, leaveMiniDate, resetCallState, scheduleAutoClose]);
 
     const acceptDirectCall = useCallback(async () => {
         const session = callSessionRef.current;
@@ -444,9 +469,9 @@ export const DirectCallProvider = ({ children }) => {
 
         try {
             if (!socket?.connected) throw new Error("Call connection unavailable. Please try again.");
-            setStatusMessage("Connecting video call...");
+            setStatusMessage(`Connecting ${session.callType} call...`);
             setCallState("connecting");
-            const stream = await acquireLocalMedia(generation);
+            const stream = await acquireLocalMedia(generation, session.callType);
             if (generation !== callGeneration.current) return;
             const pc = await createPeerConnection(session, stream);
             if (!pc || generation !== callGeneration.current) return;
@@ -464,12 +489,19 @@ export const DirectCallProvider = ({ children }) => {
             if (generation !== callGeneration.current) return;
             // If acceptance committed and its acknowledgement was lost, only
             // the bound owner can cancel the call. An unaccepted call expires.
-            if (socket?.connected && !err.code) socket.emit("call:end", { callId: session.callId });
+            if (socket?.connected && !err.code) {
+                socket.emit("call:end", { callId: session.callId });
+                if (session.miniDateId) socket.emit("call:decline", { callId: session.callId });
+            }
             failCall(err.message);
         } finally {
             if (generation === callGeneration.current) commandPending.current = false;
         }
     }, [acquireLocalMedia, createPeerConnection, failCall]);
+
+    useEffect(() => {
+        if (callState === "incoming_ringing" && callSession?.miniDateId) void acceptDirectCall();
+    }, [acceptDirectCall, callSession, callState]);
 
 
     // -------------------------------------------------------------
@@ -861,7 +893,7 @@ export const DirectCallProvider = ({ children }) => {
         });
 
         // 1. INCOMING CALL EVENT (Callee received call from partner)
-        socket.on("call:incoming", ({ callId, caller, conversationId, callType = "video", expiresAt, serverTime }) => {
+        socket.on("call:incoming", ({ callId, caller, conversationId, callType = "video", expiresAt, serverTime, miniDateId }) => {
             if (!callId || closedCalls.current.has(callId) || callSessionRef.current?.callId === callId) return;
             const remaining = ringingBudget({ expiresAt, serverTime });
             if (remaining !== null && remaining <= 0) {
@@ -876,13 +908,21 @@ export const DirectCallProvider = ({ children }) => {
             }
 
             clearTimeout(autoCloseTimeoutRef.current);
-            const session = { callId, role: "callee", partner: caller, conversationId, callType };
+            const session = { callId, role: "callee", partner: caller, conversationId, callType, miniDateId };
             callSessionRef.current = session;
             setCallSession(session);
             setCallState("incoming_ringing");
             setStatusMessage(`Incoming ${callType} call from ${caller?.name || "someone"}...`);
             ringtone.startRing("incoming");
             scheduleRingingExpiry(callId, remaining);
+        });
+        socket.on("mini-date:clock", ({ callId, endsAt, serverTime }) => {
+            if (callSessionRef.current?.callId !== callId || !callSessionRef.current?.miniDateId) return;
+            setMiniDateClock({ endsAt: Date.now() + Math.max(0, endsAt - serverTime), voted: false, extended: false });
+        });
+        socket.on("mini-date:extended", ({ callId }) => {
+            if (callSessionRef.current?.callId !== callId || !callSessionRef.current?.miniDateId) return;
+            setMiniDateClock((clock) => ({ ...clock, extended: true }));
         });
 
         // 1b. INCOMING CHAT MESSAGE EVENT (Global background notification)
@@ -939,7 +979,11 @@ export const DirectCallProvider = ({ children }) => {
         socket.on("call:no-answer", ({ callId } = {}) => finishFromEvent(callId, "no_answer", "No answer."));
         socket.on("direct_call:ended", ({ callId } = {}) => finishFromEvent(callId, "ended", "Call ended."));
         socket.on("call:ended", ({ callId, reason } = {}) => finishFromEvent(
-            callId, "ended", reason === "timeout" ? "Call timed out." : "Call ended by partner."
+            callId, "ended", {
+                timeout: "Call timed out.",
+                mini_date_complete: "Your five-minute date is complete.",
+                mini_date_setup_timeout: "The date could not connect.",
+            }[reason] || "Call ended by partner."
         ));
 
         // 7. WEBRTC SIGNALING ROUTING (Offer / Answer / ICE Candidates)
@@ -1006,6 +1050,10 @@ export const DirectCallProvider = ({ children }) => {
             callDuration,
             statusMessage,
             callError,
+            miniDateClock,
+            joinMiniDate,
+            leaveMiniDate,
+            continueMiniDate,
             initiateDirectCall,
             acceptDirectCall,
             declineDirectCall,
@@ -1024,6 +1072,10 @@ export const DirectCallProvider = ({ children }) => {
             callDuration,
             statusMessage,
             callError,
+            miniDateClock,
+            joinMiniDate,
+            leaveMiniDate,
+            continueMiniDate,
             initiateDirectCall,
             acceptDirectCall,
             declineDirectCall,
