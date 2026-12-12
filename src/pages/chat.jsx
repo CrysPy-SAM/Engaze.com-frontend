@@ -66,6 +66,7 @@ import BlockIcon from "@mui/icons-material/Block";
 import ReportProblemIcon from "@mui/icons-material/ReportProblem";
 import PersonRemoveIcon from "@mui/icons-material/PersonRemove";
 import SafetyActionModal from "../components/SafetyActionModal";
+import MiniDateCard from "../components/MiniDateCard";
 import {
     reconcileSingleMessage,
     reconcileBatchMessages,
@@ -138,6 +139,7 @@ function ChatPage() {
         userData,
         token,
         getConversations,
+        requestMiniDate,
         getOrCreateConversationByMatch,
         getConversationMessages,
         markConversationRead,
@@ -159,6 +161,7 @@ function ChatPage() {
     // State
     const [conversations, setConversations] = useState([]);
     const [activeConversation, setActiveConversation] = useState(null);
+    const [miniDateRevision, setMiniDateRevision] = useState(0);
     const [messages, setMessages] = useState([]);
     const [inputText, setInputText] = useState("");
     const [searchTerm, setSearchTerm] = useState("");
@@ -320,12 +323,17 @@ function ChatPage() {
 
         socket.on("connect", () => {
             setConnectionStatus("connected");
+            setMiniDateRevision((revision) => revision + 1);
             const activeConv = activeConvRef.current;
             if (activeConv?._id) {
                 socket.emit("chat:join", { conversationId: activeConv._id });
                 socket.emit("chat:read", { conversationId: activeConv._id });
                 recoverMissedMessages(activeConv._id);
             }
+        });
+
+        socket.on("mini-date:updated", ({ conversationId } = {}) => {
+            if (String(activeConvRef.current?._id) === conversationId) setMiniDateRevision((revision) => revision + 1);
         });
 
         socket.on("disconnect", (reason) => {
@@ -1609,6 +1617,12 @@ function ChatPage() {
                                     </IconButton>
                                 </Stack>
                             </Box>
+
+                            {requestMiniDate && (
+                                <MiniDateCard key={activeConversation._id} conversationId={activeConversation._id}
+                                    partner={otherUser} userId={userData?._id} request={requestMiniDate}
+                                    revision={miniDateRevision} />
+                            )}
 
                             {/* Message History Stream */}
                             <Box
