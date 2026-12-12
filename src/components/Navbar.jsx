@@ -125,7 +125,7 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
             await markNotificationRead(notif._id);
         }
         handleNotificationMenuClose();
-        if (notif.type === "match" || notif.type === "match_accepted") {
+        if (["match", "match_accepted", "mini_date_invite", "mini_date_reminder"].includes(notif.type)) {
             if (notif.data?.conversationId) {
                 navigate(`/chat?conversationId=${notif.data.conversationId}`);
             } else {
@@ -772,7 +772,11 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                                                         <ListItemText
                                                             primary={
                                                                 <Typography variant="body2" sx={{ fontWeight: notif.read ? 600 : 800, color: "#F8FAFC", lineHeight: 1.3 }}>
-                                                                    {notif.type === "match"
+                                                                    {notif.type === "mini_date_invite"
+                                                                        ? `${notif.sender?.name || "Your match"} invited you on a 5-minute date`
+                                                                        : notif.type === "mini_date_reminder"
+                                                                        ? `Your 5-minute date with ${notif.sender?.name || "your match"} starts soon`
+                                                                        : notif.type === "match"
                                                                         ? `🎉 You and ${notif.sender?.name} matched!`
                                                                         : notif.type === "match_request"
                                                                         ? `💌 ${notif.sender?.name} sent you a match request!`
