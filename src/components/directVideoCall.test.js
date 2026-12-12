@@ -342,6 +342,60 @@ it("rejects expired acceptance and releases the camera and peer connection", asy
     });
 });
 
+it("joins an invited audio date without a camera and reports readiness only after ICE connects", async () => {
+    await withLifecycleProvider(async ({ handlers, current, socket, command, peer, microphone }) => {
+        const callId = "scheduled-audio";
+        command.mockResolvedValueOnce({ success: true, callId });
+        await act(async () => handlers.get("call:incoming")({
+            callId, caller: { _id: "caller" }, callType: "audio", miniDateId: "invite-1",
+        }));
+        expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith(expect.objectContaining({ video: false }));
+        expect(command).toHaveBeenCalledWith("call:accept", { callId });
+        peer.signalingState = "stable";
+        peer.setRemoteDescription = jest.fn();
+        peer.createAnswer = jest.fn().mockResolvedValue({ type: "answer", sdp: "mock-answer" });
+        peer.setLocalDescription = jest.fn((description) => { peer.localDescription = description; });
+        await act(async () => handlers.get("call:signal")({
+            callId, signal: { type: "offer", sdp: "mock-offer", round: 1 },
+        }));
+        expect(socket.emit).not.toHaveBeenCalledWith("mini-date:media-ready", { callId });
+        act(() => {
+            peer.connectionState = "connected";
+            peer.iceConnectionState = "connected";
+            peer.oniceconnectionstatechange();
+        });
+        expect(socket.emit).toHaveBeenCalledWith("mini-date:media-ready", { callId });
+        act(() => handlers.get("mini-date:clock")({ callId: "old", endsAt: 300000, serverTime: 0 }));
+        expect(current().miniDateClock).toBeNull();
+        act(() => handlers.get("mini-date:clock")({ callId, endsAt: 300000, serverTime: 0 }));
+        expect(current().miniDateClock).toMatchObject({ voted: false, extended: false });
+        command.mockResolvedValueOnce({ success: true });
+        await act(async () => current().continueMiniDate());
+        expect(command).toHaveBeenCalledWith("mini-date:continue", { callId });
+        expect(current().miniDateClock.voted).toBe(true);
+        act(() => handlers.get("call:ended")({ callId, reason: "mini_date_complete" }));
+        expect(microphone.stop).toHaveBeenCalledTimes(1);
+        expect(current().miniDateClock).toBeNull();
+    });
+});
+
+it("releases the waiting partner if media permission is refused on a scheduled date", async () => {
+    await withLifecycleProvider(async ({ handlers, current, socket, command }) => {
+        const logging = jest.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            navigator.mediaDevices.getUserMedia.mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+            await act(async () => handlers.get("call:incoming")({
+                callId: "permission-denied", caller: { _id: "caller" }, miniDateId: "invite-2",
+            }));
+            expect(socket.emit).toHaveBeenCalledWith("call:decline", { callId: "permission-denied" });
+            expect(command).not.toHaveBeenCalled();
+            expect(current().callError).toMatch(/permissions were denied/);
+        } finally {
+            logging.mockRestore();
+        }
+    });
+});
+
 it.each(["ringing", "negotiation"])("ignores stale terminal events and interrupts %s on restart", async (stage) => {
     await withLifecycleProvider(async ({ handlers, current, socket, command, track, peer }) => {
         if (stage === "ringing") {
