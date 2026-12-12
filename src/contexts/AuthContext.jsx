@@ -929,6 +929,11 @@ export const AuthProvider = ({ children }) => {
     }, [userData, getUnreadChatCount, getUnreadNotificationCount, getMissedCallCount, getLikesYou, getIncomingMatchRequests]);
 
     // 11. GET CONVERSATIONS LIST
+    const requestMiniDate = useCallback(async (conversationId, method = "GET", data) => {
+        const response = await api.request({ url: `/conversations/${conversationId}/mini-date`, method, data });
+        return response.data;
+    }, []);
+
     const getConversations = useCallback(async () => {
         try {
             const response = await api.get("/conversations");
@@ -1273,6 +1278,7 @@ export const AuthProvider = ({ children }) => {
         markAllNotificationsRead,
         markNotificationsReadByType,
         getConversations,
+        requestMiniDate,
         getOrCreateConversationByMatch,
         getConversationMessages,
         markConversationRead,
@@ -1346,6 +1352,7 @@ export const AuthProvider = ({ children }) => {
         markAllNotificationsRead,
         markNotificationsReadByType,
         getConversations,
+        requestMiniDate,
         getOrCreateConversationByMatch,
         getConversationMessages,
         markConversationRead,
