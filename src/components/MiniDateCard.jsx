@@ -19,12 +19,15 @@ export default function MiniDateCard({ conversationId, partner, userId, request,
     const [waitingUntil, setWaitingUntil] = useState(null);
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
+    const [loadError, setLoadError] = useState(false);
+    const [refreshCount, setRefreshCount] = useState(0);
     const [dialogOpen, setDialogOpen] = useState(false);
     const [replaceInviteId, setReplaceInviteId] = useState(null);
     const [startsAt, setStartsAt] = useState(defaultStart);
     const [callType, setCallType] = useState("video");
     const waitingInvite = useRef(null);
     const requestVersion = useRef(0);
+    const lastReadVersion = useRef(0);
     const mounted = useRef(false);
 
     useEffect(() => {
@@ -46,10 +49,22 @@ export default function MiniDateCard({ conversationId, partner, userId, request,
         const version = ++requestVersion.current;
         let cancelled = false;
         request(conversationId).then(({ date: next }) => {
-            if (!cancelled && version === requestVersion.current) receiveDate(next);
-        }).catch(() => {});
+            if (cancelled || version !== requestVersion.current) return;
+            lastReadVersion.current = version;
+            receiveDate(next);
+            setLoadError(false);
+        }).catch((failure) => {
+            if (cancelled || version !== requestVersion.current) return;
+            if ([403, 404].includes(failure.response?.status)) {
+                lastReadVersion.current = version;
+                setDate(undefined);
+                setLoadError(false);
+            } else {
+                setLoadError(true);
+            }
+        });
         return () => { cancelled = true; };
-    }, [conversationId, request, revision]);
+    }, [conversationId, request, revision, refreshCount]);
 
     const inviteId = date?.id;
     const inCall = Boolean(inviteId && callSession?.miniDateId === inviteId);
@@ -87,11 +102,22 @@ export default function MiniDateCard({ conversationId, partner, userId, request,
 
     function update(method, payload) {
         return perform(async () => {
-            const { date: next } = await request(conversationId, method, payload);
-            if (!mounted.current) return;
-            requestVersion.current += 1;
-            receiveDate(next);
-            setDialogOpen(false);
+            const readAtStart = lastReadVersion.current;
+            try {
+                const { date: next } = await request(conversationId, method, payload);
+                if (!mounted.current) return;
+                requestVersion.current += 1;
+                // A socket-triggered read may have received a newer reply during this write.
+                if (lastReadVersion.current === readAtStart) receiveDate(next);
+                setDialogOpen(false);
+                setRefreshCount((count) => count + 1);
+            } catch (failure) {
+                const status = failure.response?.status;
+                if (mounted.current && (!status || [403, 404, 409].includes(status) || status >= 500)) {
+                    setRefreshCount((count) => count + 1);
+                }
+                throw failure;
+            }
         });
     }
 
@@ -127,12 +153,19 @@ export default function MiniDateCard({ conversationId, partner, userId, request,
         setDialogOpen(true);
     }
 
-    if (date === undefined) return null;
+    if (date === undefined && !loadError) return null;
     const canRespond = live && date.status === "pending" && date.invitee === String(userId);
     const respond = (action) => update("PATCH", { inviteId, action });
     return (
         <Box sx={{ flexShrink: 0, px: { xs: 1.5, sm: 3 }, py: 0.75, borderBottom: 1, borderColor: "divider" }}>
-            {!live ? (
+            {loadError && (
+                <Alert severity="warning" variant="outlined" action={
+                    <Button size="small" color="inherit" onClick={() => setRefreshCount((count) => count + 1)}>Retry</Button>
+                }>
+                    Couldn’t load the latest date details.
+                </Alert>
+            )}
+            {date !== undefined && (!live ? (
                 <Button size="small" startIcon={<CalendarMonthIcon />} onClick={() => openScheduler()}>
                     Plan a 5-minute date
                 </Button>
@@ -160,7 +193,7 @@ export default function MiniDateCard({ conversationId, partner, userId, request,
                         {!canRespond && !waiting && <Button size="small" disabled={pending} onClick={() => respond("cancel")}>Cancel date</Button>}
                     </Stack>
                 </Stack>
-            )}
+            ))}
             {error && !dialogOpen && <Alert severity="error" variant="outlined" sx={{ mt: 0.5 }}>{error}</Alert>}
             <Dialog open={dialogOpen} onClose={() => !pending && setDialogOpen(false)} fullWidth maxWidth="xs">
                 <Box component="form" onSubmit={(event) => {
