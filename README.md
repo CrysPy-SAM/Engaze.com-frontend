@@ -6,7 +6,7 @@
 [![Socket.IO Client](https://img.shields.io/badge/socket.io--client-4.7.3-black.svg)](https://socket.io/)
 [![Deployment](https://img.shields.io/badge/deployed%20on-Vercel-black.svg)](https://vercel.com/)
 
-The official frontend web application for **Engaze.com** — an engaging dating and social discovery experience combining Tinder-style candidate discovery, mutual matching, persistent real-time chat, and random 1-to-1 WebRTC video matchmaking.
+The official frontend web application for **Engaze.com** — an engaging dating and social discovery experience combining Tinder-style candidate discovery, mutual matching, persistent real-time chat, and random 1-to-1 WebRTC video matchmaking...
 
 ---
 
