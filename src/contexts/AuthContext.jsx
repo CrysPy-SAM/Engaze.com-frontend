@@ -31,6 +31,7 @@ api.interceptors.request.use(
 );
 
 export const AuthProvider = ({ children }) => {
+    const [logoutWarning, setLogoutWarning] = useState("");
     const [userData, setUserData] = useState(null);
     const [token, setToken] = useState(localStorage.getItem("token") || null);
     const [loading, setLoading] = useState(true);
@@ -171,6 +172,7 @@ export const AuthProvider = ({ children }) => {
     useEffect(() => {
         const interceptor = api.interceptors.response.use(
             (response) => {
+                if (response.config?.url === "/users/logout") return response;
                 const requestToken = response.config?.engazeRequestToken;
                 if (requestToken !== undefined && (response.config.engazeSessionGeneration !== sessionGeneration ||
                     requestToken !== localStorage.getItem("token"))) {
@@ -367,10 +369,28 @@ export const AuthProvider = ({ children }) => {
             try {
                 deviceToken = window.EngazeNativeNotifications?.getFcmToken?.();
             } catch (ignored) {}
-            api.post("/users/logout", { deviceToken }, {
-                headers: { Authorization: `Bearer ${sessionToken}` },
-                timeout: 5000,
-            }).catch(() => {});
+            const generation = sessionGeneration + 1;
+            const endSession = async () => {
+                for (let attempt = 0; attempt < 3; attempt++) {
+                    try {
+                        const result = await api.post("/users/logout", { deviceToken }, {
+                            headers: { Authorization: `Bearer ${sessionToken}` },
+                            timeout: 5000,
+                        });
+                        if (result.data?.pushCleanupPending && generation === sessionGeneration) {
+                            setLogoutWarning("Signed out. Push notifications may still arrive on this device.");
+                        }
+                        return;
+                    } catch (error) {
+                        if (error.response?.status === 401) return;
+                        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+                        if (generation !== sessionGeneration || localStorage.getItem("token")) return;
+                    }
+                }
+                setLogoutWarning("Signed out locally. Server sign-out could not be confirmed. Your session may still be active.");
+            };
+            setLogoutWarning("");
+            void endSession();
         }
         clearSession();
         router("/auth");
@@ -612,7 +632,7 @@ export const AuthProvider = ({ children }) => {
                 }
             }
             const response = await api.get("/discovery", {
-                params,
+                params: { ...params, ...(params.page > 1 && !params.cursor ? {} : { pagination: "cursor" }) },
             });
             return response.data;
         } catch (e) {
@@ -936,7 +956,17 @@ export const AuthProvider = ({ children }) => {
 
     const getConversations = useCallback(async () => {
         try {
+            const generation = sessionGeneration;
             const response = await api.get("/conversations");
+            const seen = new Set();
+            while (response.data?.next) {
+                const params = response.data.next;
+                if (seen.has(params.beforeId) || generation !== sessionGeneration) throw new Error("Inbox changed");
+                seen.add(params.beforeId);
+                const page = await api.get("/conversations", { params });
+                response.data.conversations.push(...page.data.conversations);
+                response.data.next = page.data.next;
+            }
             if (response.data && Array.isArray(response.data.conversations)) {
                 const activeId = activeChatConvIdRef.current;
                 const total = response.data.conversations.reduce((sum, c) => {
@@ -1381,6 +1411,13 @@ export const AuthProvider = ({ children }) => {
     ]);
 
     return (
-        <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+        <AuthContext.Provider value={value}>
+            {logoutWarning && !token && (
+                <div role="alert" style={{ position: "fixed", top: 12, left: "5%", right: "5%", zIndex: 1500, background: "#fff4df", color: "#352300", padding: 12 }}>
+                    {logoutWarning} <button type="button" onClick={() => setLogoutWarning("")}>Dismiss</button>
+                </div>
+            )}
+            {children}
+        </AuthContext.Provider>
     );
 };
