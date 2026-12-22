@@ -91,3 +91,26 @@ it("rejects previous-generation responses even when sign-in reuses the identical
     expect(current.userData.name).toBe("Current");
     expect(acceptResponse({ config: assignRequest({ headers: {} }) })).toBeDefined();
 });
+
+it("retries an offline logout and warns when remote sign-out is unconfirmed", async () => {
+    localStorage.setItem("token", "offline-session");
+    mockClient.get.mockResolvedValue({ data: { profile: { name: "Fixture" } } });
+    mockClient.post.mockRejectedValue(new Error("Offline"));
+    const view = render(<MemoryRouter><AuthProvider><Probe /></AuthProvider></MemoryRouter>);
+    await waitFor(() => expect(current.userData).toBeTruthy());
+    act(() => current.handleLogout());
+    expect(localStorage.getItem("token")).toBeNull();
+    await view.findByText(/Server sign-out could not be confirmed/, {}, { timeout: 3500 });
+    expect(mockClient.post.mock.calls.filter(([url]) => url === "/users/logout")).toHaveLength(3);
+});
+
+it("combines cursor pages before updating the inbox badge", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: {
+        conversations: [{ _id: "first", unreadCount: 1 }], next: { beforeId: "first", beforeAt: "2026-01-01" },
+    } }).mockResolvedValueOnce({ data: { conversations: [{ _id: "next", unreadCount: 2 }] } });
+    render(<MemoryRouter><AuthProvider><Probe /></AuthProvider></MemoryRouter>);
+    await act(async () => {
+        expect((await current.getConversations()).conversations).toHaveLength(2);
+    });
+    expect(current.unreadChatCount).toBe(3);
+});
