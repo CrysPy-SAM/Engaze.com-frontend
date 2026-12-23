@@ -69,7 +69,6 @@ function DiscoveryPage() {
     const [safetyActionType, setSafetyActionType] = useState("report");
     const [safetyTargetUser, setSafetyTargetUser] = useState(null);
     const [swipeAnimation, setSwipeAnimation] = useState(""); // 'swipe-left-exit' | 'swipe-right-exit' | 'swipe-up-exit'
-    const [page, setPage] = useState(1);
     const [cursor, setCursor] = useState(null);
     const [hasMore, setHasMore] = useState(true);
     const [error, setError] = useState("");
@@ -89,6 +88,9 @@ function DiscoveryPage() {
     const pendingSwipesRef = useRef(new Set());
     const currentIndexRef = useRef(0);
     const profilesRef = useRef(profiles);
+    const cursorRef = useRef(null);
+    const pageRef = useRef(1);
+    const initialFetchDoneRef = useRef(false);
     const swipeTimeoutRef = useRef(null);
 
     useEffect(() => {
@@ -178,8 +180,8 @@ function DiscoveryPage() {
     // Fetch discovery profiles with cursor-based stable pagination and deduplication
     const fetchProfiles = useCallback(async (options = {}) => {
         const isReset = options === 1 || options?.reset === true;
-        const targetCursor = isReset ? null : (options?.cursor !== undefined ? options.cursor : cursor);
-        const targetPage = isReset ? 1 : (typeof options === "number" ? options : page + 1);
+        const targetCursor = isReset ? null : (options?.cursor !== undefined ? options.cursor : cursorRef.current);
+        const targetPage = isReset ? 1 : (typeof options === "number" ? options : pageRef.current + 1);
 
         setLoading(true);
         setError("");
@@ -204,9 +206,11 @@ function DiscoveryPage() {
                         return merged;
                     });
                 }
-                setCursor(data.nextCursor || null);
+                const nextCursor = data.nextCursor || null;
+                cursorRef.current = nextCursor;
+                pageRef.current = targetPage;
+                setCursor(nextCursor);
                 setHasMore(Boolean(data.hasMore));
-                setPage(targetPage);
             }
         } catch (err) {
             console.error("Discovery fetch error:", err);
@@ -214,7 +218,7 @@ function DiscoveryPage() {
         } finally {
             setLoading(false);
         }
-    }, [getDiscovery, cursor, page]);
+    }, [getDiscovery]);
 
     // Reset passed swipes and reload deck
     const handleResetFeed = useCallback(async () => {
@@ -236,6 +240,8 @@ function DiscoveryPage() {
     }, [resetDiscoveryFeed, fetchProfiles]);
 
     useEffect(() => {
+        if (initialFetchDoneRef.current) return;
+        initialFetchDoneRef.current = true;
         fetchProfiles({ reset: true });
     }, [fetchProfiles]);
 
