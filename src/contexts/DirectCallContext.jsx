@@ -735,7 +735,7 @@ export const DirectCallProvider = ({ children }) => {
             const ioConnect = socketModule.default || socketModule.io || socketModule;
             socket = ioConnect(server, {
                 auth: { token: localStorage.getItem("token") || token },
-                transports: ["polling", "websocket"],
+                transports: ["websocket", "polling"],
                 reconnection: true,
                 reconnectionAttempts: 10,
                 reconnectionDelay: 1000,
@@ -768,24 +768,27 @@ export const DirectCallProvider = ({ children }) => {
             }
         });
 
+        let hasConnectedOnce = false;
         socket.on("connect", () => {
             const pending = pendingNativeAction.current;
             pendingNativeAction.current = null;
             if (pending) handleNativeActionRef.current(pending);
+            const isReconnect = hasConnectedOnce;
+            hasConnectedOnce = true;
             if (getUnreadChatCount) {
-                getUnreadChatCount().catch(() => {});
+                getUnreadChatCount({ force: isReconnect }).catch(() => {});
             }
             if (getMissedCallCount) {
-                getMissedCallCount().catch(() => {});
+                getMissedCallCount({ force: isReconnect }).catch(() => {});
             }
             if (getUnreadNotificationCount) {
-                getUnreadNotificationCount().catch(() => {});
+                getUnreadNotificationCount({ force: isReconnect }).catch(() => {});
             }
             if (getLikesYou) {
-                getLikesYou(1, 1).catch(() => {});
+                getLikesYou(1, 1, { force: isReconnect }).catch(() => {});
             }
             if (getIncomingMatchRequests) {
-                getIncomingMatchRequests().catch(() => {});
+                getIncomingMatchRequests({ force: isReconnect }).catch(() => {});
             }
         });
 
