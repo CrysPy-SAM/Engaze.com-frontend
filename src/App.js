@@ -224,6 +224,24 @@ function App() {
     }
   }, []);
 
+  // Warm critical post-login route chunks during browser idle time to avoid navigation waterfalls
+  useEffect(() => {
+    const preload = () => {
+      import('./pages/discovery').catch(() => {});
+      import('./pages/matches').catch(() => {});
+      import('./pages/chat').catch(() => {});
+      import('./components/DirectVideoCallModal').catch(() => {});
+    };
+
+    if (typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(preload, { timeout: 2500 });
+      return () => window.cancelIdleCallback(idleId);
+    }
+
+    const timerId = setTimeout(preload, 1200);
+    return () => clearTimeout(timerId);
+  }, []);
+
   const appContent = (
     <ThemeProvider theme={theme}>
       <CssBaseline />
