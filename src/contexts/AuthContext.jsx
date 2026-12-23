@@ -7,6 +7,7 @@ import server from "../environment";
 
 export const AuthContext = createContext({});
 let sessionGeneration = 0;
+const BADGE_CACHE_TTL_MS = 15000;
 
 // Base API client pointing to /api/v1 with 60s timeout for Render free tier wakeups
 const api = axios.create({
@@ -41,6 +42,35 @@ export const AuthProvider = ({ children }) => {
     const [activeChatConversationId, setActiveChatConversationId] = useState(null);
     const activeChatConvIdRef = useRef(null);
     const iceCache = useRef(null);
+    const badgeInFlightRef = useRef(new Map());
+    const badgeUpdatedAtRef = useRef(new Map());
+    const lastFocusSyncRef = useRef(0);
+    const runDedupedBadge = useCallback((key, fetcher, { force = false, ttlMs = BADGE_CACHE_TTL_MS } = {}) => {
+        const now = Date.now();
+        if (!force && badgeInFlightRef.current.has(key)) {
+            return badgeInFlightRef.current.get(key);
+        }
+        const updatedAt = badgeUpdatedAtRef.current.get(key) || 0;
+        if (!force && ttlMs > 0 && now - updatedAt < ttlMs) {
+            return Promise.resolve(null);
+        }
+        const generation = sessionGeneration;
+        const promise = Promise.resolve()
+            .then(fetcher)
+            .then((result) => {
+                if (generation === sessionGeneration) {
+                    badgeUpdatedAtRef.current.set(key, Date.now());
+                }
+                return result;
+            })
+            .finally(() => {
+                if (badgeInFlightRef.current.get(key) === promise) {
+                    badgeInFlightRef.current.delete(key);
+                }
+            });
+        badgeInFlightRef.current.set(key, promise);
+        return promise;
+    }, []);
     useEffect(() => {
         activeChatConvIdRef.current = activeChatConversationId;
     }, [activeChatConversationId]);
@@ -55,6 +85,9 @@ export const AuthProvider = ({ children }) => {
         sessionGeneration += 1;
         localStorage.removeItem("token");
         iceCache.current = null;
+        badgeInFlightRef.current.clear();
+        badgeUpdatedAtRef.current.clear();
+        lastFocusSyncRef.current = 0;
         activeChatConvIdRef.current = null;
         setActiveChatConversationId(null);
         setToken(null);
@@ -86,10 +119,10 @@ export const AuthProvider = ({ children }) => {
             if (response.data && response.data.profile) {
                 setUserData(response.data.profile);
                 setToken(savedToken);
-                // Hydrate unread chat count authoritative badge on login/mount
-                api.get("/conversations/unread-count")
+                // Hydrate badges in parallel with shared in-flight deduplication so socket connect / Navbar do not duplicate calls
+                runDedupedBadge("unreadChat", () => api.get("/conversations/unread-count"))
                     .then((res) => {
-                        if (!isCurrent()) return;
+                        if (!isCurrent() || !res) return;
                         if (res.data && typeof res.data.unreadCount === "number") {
                             const activeId = activeChatConvIdRef.current;
                             if (activeId && res.data.conversationsUnread && typeof res.data.conversationsUnread[activeId] === "number") {
@@ -101,20 +134,18 @@ export const AuthProvider = ({ children }) => {
                     })
                     .catch(() => {});
 
-                // Hydrate unseen missed call count authoritative badge on login/mount
-                api.get("/calls/missed-count")
+                runDedupedBadge("missedCalls", () => api.get("/calls/missed-count"))
                     .then((res) => {
-                        if (!isCurrent()) return;
+                        if (!isCurrent() || !res) return;
                         if (res.data && typeof res.data.count === "number") {
                             setUnseenMissedCallCount(res.data.count);
                         }
                     })
                     .catch(() => {});
 
-                // Hydrate unread notifications, unread likes, and unread requests counts
-                api.get("/notifications/unread-count")
+                runDedupedBadge("unreadNotifications", () => api.get("/notifications/unread-count"))
                     .then((res) => {
-                        if (!isCurrent()) return;
+                        if (!isCurrent() || !res) return;
                         if (res.data) {
                             if (typeof res.data.unreadCount === "number") {
                                 setUnreadNotificationCount(res.data.unreadCount);
@@ -129,20 +160,18 @@ export const AuthProvider = ({ children }) => {
                     })
                     .catch(() => {});
 
-                // Hydrate pending likes count
-                api.get("/matches/likes-you?page=1&limit=1")
+                runDedupedBadge("likesYouCount", () => api.get("/matches/likes-you?page=1&limit=1"))
                     .then((res) => {
-                        if (!isCurrent()) return;
+                        if (!isCurrent() || !res) return;
                         if (res.data?.pagination && typeof res.data.pagination.total === "number") {
                             setLikesYouCount(res.data.pagination.total);
                         }
                     })
                     .catch(() => {});
 
-                // Hydrate pending incoming requests count
-                api.get("/matches/requests/incoming")
+                runDedupedBadge("incomingRequests", () => api.get("/matches/requests/incoming"))
                     .then((res) => {
-                        if (!isCurrent()) return;
+                        if (!isCurrent() || !res) return;
                         if (res.data && typeof res.data.count === "number") {
                             setIncomingRequestsCount(res.data.count);
                         }
@@ -162,7 +191,7 @@ export const AuthProvider = ({ children }) => {
         } finally {
             if (isCurrent()) setLoading(false);
         }
-    }, [clearSession]);
+    }, [clearSession, runDedupedBadge]);
 
     useEffect(() => {
         checkAuth();
@@ -680,11 +709,14 @@ export const AuthProvider = ({ children }) => {
     }, []);
 
     // 10b. GET LIKES YOU PROFILES
-    const getLikesYou = useCallback(async (page = 1, limit = 20) => {
+    const getLikesYou = useCallback(async (page = 1, limit = 20, options = {}) => {
         try {
-            const response = await api.get("/matches/likes-you", {
-                params: { page, limit },
-            });
+            const isCountCheck = page === 1 && limit === 1;
+            const fetcher = () => api.get("/matches/likes-you", { params: { page, limit } });
+            const response = isCountCheck
+                ? await runDedupedBadge("likesYouCount", fetcher, options)
+                : await fetcher();
+            if (!response) return null;
             if (response.data && response.data.pagination) {
                 setLikesYouCount(response.data.pagination.total || 0);
             }
@@ -693,7 +725,7 @@ export const AuthProvider = ({ children }) => {
             console.error("Get likes you error:", e);
             throw new Error(e.response?.data?.message || "Failed to load likes");
         }
-    }, []);
+    }, [runDedupedBadge]);
 
     // 10b-1. SEND MATCH REQUEST (A -> B)
     const sendMatchRequest = useCallback(async (targetUserId, message = "") => {
@@ -710,9 +742,15 @@ export const AuthProvider = ({ children }) => {
     }, []);
 
     // 10b-2. GET INCOMING MATCH REQUESTS
-    const getIncomingMatchRequests = useCallback(async () => {
+    const getIncomingMatchRequests = useCallback(async (options = {}) => {
         try {
-            const response = await api.get("/matches/requests/incoming");
+            const isBadgeSync = Boolean(options?.badgeOnly);
+            const response = await runDedupedBadge(
+                "incomingRequests",
+                () => api.get("/matches/requests/incoming"),
+                { force: options?.force ?? !isBadgeSync, ttlMs: isBadgeSync ? BADGE_CACHE_TTL_MS : 0 }
+            );
+            if (!response) return null;
             if (response.data && typeof response.data.count === "number") {
                 setIncomingRequestsCount(response.data.count);
             }
@@ -721,7 +759,7 @@ export const AuthProvider = ({ children }) => {
             console.error("Get incoming requests error:", e);
             throw new Error(e.response?.data?.message || "Failed to load match requests");
         }
-    }, []);
+    }, [runDedupedBadge]);
 
     // 10b-3. GET OUTGOING MATCH REQUESTS
     const getOutgoingMatchRequests = useCallback(async () => {
@@ -789,9 +827,14 @@ export const AuthProvider = ({ children }) => {
     }, []);
 
     // 10d. GET UNREAD NOTIFICATION COUNT
-    const getUnreadNotificationCount = useCallback(async () => {
+    const getUnreadNotificationCount = useCallback(async (options = {}) => {
         try {
-            const response = await api.get("/notifications/unread-count");
+            const response = await runDedupedBadge(
+                "unreadNotifications",
+                () => api.get("/notifications/unread-count"),
+                options
+            );
+            if (!response) return undefined;
             if (response.data) {
                 if (typeof response.data.unreadCount === "number") {
                     setUnreadNotificationCount(response.data.unreadCount);
@@ -808,7 +851,7 @@ export const AuthProvider = ({ children }) => {
             console.debug("Get unread notification count error:", e);
             return 0;
         }
-    }, []);
+    }, [runDedupedBadge]);
 
     // 10e. MARK NOTIFICATION AS READ
     const markNotificationRead = useCallback(async (notificationId) => {
@@ -868,9 +911,14 @@ export const AuthProvider = ({ children }) => {
     }, []);
 
     // 10g. GET AUTHORITATIVE UNREAD CHAT COUNT
-    const getUnreadChatCount = useCallback(async () => {
+    const getUnreadChatCount = useCallback(async (options = {}) => {
         try {
-            const response = await api.get("/conversations/unread-count");
+            const response = await runDedupedBadge(
+                "unreadChat",
+                () => api.get("/conversations/unread-count"),
+                options
+            );
+            if (!response) return undefined;
             if (response.data && typeof response.data.unreadCount === "number") {
                 const activeId = activeChatConvIdRef.current;
                 if (activeId && response.data.conversationsUnread && typeof response.data.conversationsUnread[activeId] === "number") {
@@ -886,12 +934,17 @@ export const AuthProvider = ({ children }) => {
             console.debug("Get unread chat count error:", e);
             return 0;
         }
-    }, []);
+    }, [runDedupedBadge]);
 
     // 10h. GET AUTHORITATIVE UNSEEN MISSED CALL COUNT
-    const getMissedCallCount = useCallback(async () => {
+    const getMissedCallCount = useCallback(async (options = {}) => {
         try {
-            const response = await api.get("/calls/missed-count");
+            const response = await runDedupedBadge(
+                "missedCalls",
+                () => api.get("/calls/missed-count"),
+                options
+            );
+            if (!response) return undefined;
             if (response.data && typeof response.data.count === "number") {
                 setUnseenMissedCallCount(response.data.count);
                 return response.data.count;
@@ -901,7 +954,7 @@ export const AuthProvider = ({ children }) => {
             console.debug("Get missed call count error:", e);
             return 0;
         }
-    }, []);
+    }, [runDedupedBadge]);
 
     // 10i. GET CALL HISTORY
     const getCallHistory = useCallback(async (page = 1, limit = 20, type = "all", status = "all") => {
@@ -930,23 +983,35 @@ export const AuthProvider = ({ children }) => {
         }
     }, []);
 
-    // Automatic re-sync on window focus / network recovery
+    // Automatic re-sync on window focus / network recovery (throttled on focus)
+    const activeUserId = userData?._id;
     useEffect(() => {
-        if (!userData) return;
-        const onSync = () => {
+        if (!activeUserId) return;
+        const onFocus = () => {
+            const now = Date.now();
+            if (now - lastFocusSyncRef.current < BADGE_CACHE_TTL_MS) return;
+            lastFocusSyncRef.current = now;
             getUnreadChatCount().catch(() => {});
             getUnreadNotificationCount().catch(() => {});
             getMissedCallCount().catch(() => {});
             getLikesYou(1, 1).catch(() => {});
-            getIncomingMatchRequests().catch(() => {});
+            getIncomingMatchRequests({ badgeOnly: true }).catch(() => {});
         };
-        window.addEventListener("focus", onSync);
-        window.addEventListener("online", onSync);
+        const onOnline = () => {
+            lastFocusSyncRef.current = Date.now();
+            getUnreadChatCount({ force: true }).catch(() => {});
+            getUnreadNotificationCount({ force: true }).catch(() => {});
+            getMissedCallCount({ force: true }).catch(() => {});
+            getLikesYou(1, 1, { force: true }).catch(() => {});
+            getIncomingMatchRequests({ badgeOnly: true, force: true }).catch(() => {});
+        };
+        window.addEventListener("focus", onFocus);
+        window.addEventListener("online", onOnline);
         return () => {
-            window.removeEventListener("focus", onSync);
-            window.removeEventListener("online", onSync);
+            window.removeEventListener("focus", onFocus);
+            window.removeEventListener("online", onOnline);
         };
-    }, [userData, getUnreadChatCount, getUnreadNotificationCount, getMissedCallCount, getLikesYou, getIncomingMatchRequests]);
+    }, [activeUserId, getUnreadChatCount, getUnreadNotificationCount, getMissedCallCount, getLikesYou, getIncomingMatchRequests]);
 
     // 11. GET CONVERSATIONS LIST
     const requestMiniDate = useCallback(async (conversationId, method = "GET", data) => {
