@@ -309,7 +309,7 @@ function ChatPage() {
 
         const socket = typeof io === "function" ? io(server, {
             auth: { token: localStorage.getItem("token") || token },
-            transports: ["polling", "websocket"],
+            transports: ["websocket", "polling"],
             reconnection: true,
             reconnectionAttempts: 10,
             reconnectionDelay: 1000,
