@@ -77,8 +77,9 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
     const [loadingNotifs, setLoadingNotifs] = useState(false);
     const isNotifOpen = Boolean(notifAnchorEl);
 
+    const currentUserId = userData?._id;
     useEffect(() => {
-        if (userData) {
+        if (currentUserId) {
             if (getUnreadNotificationCount) {
                 getUnreadNotificationCount();
             }
@@ -89,7 +90,7 @@ export default function Navbar({ hideBottomNav = false, hideTopNav = false, righ
                 getMissedCallCount();
             }
         }
-    }, [userData, getUnreadNotificationCount, getUnreadChatCount, getMissedCallCount]);
+    }, [currentUserId, getUnreadNotificationCount, getUnreadChatCount, getMissedCallCount]);
 
     const handleProfileMenuOpen = (event) => {
         setProfileAnchorEl(event.currentTarget);
